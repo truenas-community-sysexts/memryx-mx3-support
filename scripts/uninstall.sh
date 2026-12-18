@@ -61,8 +61,8 @@ except Exception as e:
     printf '%s\n' "$v"
 }
 
-# Train key of a TrueNAS version: the major version from 26 on (26.0.0-BETA.3
-# and 26.1.2 are both train 26), major.minor before that (25.10.7 is 25.10,
+# Train key of a TrueNAS version: the major version from 26 on (27.0.0-RC.1
+# and 27.0.1 are both train 27), major.minor before that (25.10.7 is 25.10,
 # 25.04.2.6 is 25.04). Fails on anything else. Copied verbatim from
 # nvidia-driver-support's get.sh; the selection's train_key applies the same
 # rule to the version in a release's notes header, and promote.yml's trainKey

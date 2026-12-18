@@ -7,7 +7,7 @@ with hardware-accelerated AI object detection (Frigate's `memryx` detector).
 
 Unlike a typical accelerator that only needs a kernel module + device node, the
 MX3 stack is a **daemon-mediated** design: applications don't talk to `/dev/memx0`
-directly — they connect to the **`mxa-manager`** daemon over a `/run/mxa_manager`
+directly; they connect to the **`mxa-manager`** daemon over a `/run/mxa_manager`
 socket. So this sysext ships the full host stack: the kernel module, the MemryX
 userspace runtime, the `mxa-manager` daemon (as a systemd service), the firmware,
 and udev rules.
@@ -20,16 +20,16 @@ the sysext. Miss any one and you'll see `Init DFP Runner failed` /
 
 1. **Bare-metal TrueNAS for the firmware step.** The card's firmware must be at
    **anti-rollback counter ≥ 6** for the SDK 2.1 runtime. If yours is older,
-   `sudo ./install.sh --update-firmware` flashes it — but **only on bare metal**.
+   `get.sh` with `--update-firmware` flashes it, but **only on bare metal**.
    Inside a **passthrough VM** the flash is silently swallowed by VFIO; you must
    flash from the **hypervisor host** and **fully power-cycle** (a reboot doesn't
    re-load QSPI firmware). See [Firmware](#firmware).
 2. **Frigate must run privileged.** Its detector opens `/dev/memx0` directly and
    `mmap`s the chip's BAR memory, which a non-privileged container can't do
-   (`cap_add: SYS_RAWIO` is **not** enough — it must be `privileged: true`). The
+   (`cap_add: SYS_RAWIO` is **not** enough; it must be `privileged: true`). The
    TrueNAS **catalog** Frigate app has no privileged toggle, so you must run
    Frigate as a **Custom App** (compose). See [Using with Frigate](#using-with-frigate).
-3. **`device: PCIe:0` in the detector config** — a bare `PCIe` crashes the
+3. **`device: PCIe:0` in the detector config**: a bare `PCIe` crashes the
    detector with `IndexError`.
 
 ## Compatibility
@@ -59,7 +59,7 @@ The table below is generated from the TrueNAS kernel map ([`.github/kernel-map.j
 
 Kernel matching is scoped to your TrueNAS train (25.04, 25.10, 27): the sysext also ships userspace (`libmemx`, `mx_accl`, `mxa_manager`) staged on a runner matched to that train's base system, so a build from another train is never served even when its kernel matches. A refused cross-train match prints a warning naming the release tag, and the installer exits with the usual no-match error.
 
-Releases are tagged by kernel: `k<kernel>-memryx<sdk>-r<run>` (for example `k6.12.105-memryx2.1-r17` for kernel `6.12.105-production+truenas`). Releases published before kernel-keyed builds keep their `v<truenas>-memryx<sdk>-r<run>` tags; both install the same way, by the kernel their release notes record.
+Releases are tagged by kernel: `k<kernel>-memryx<sdk>-r<run>` (for example `k6.12.113-memryx2.1-r19` for kernel `6.12.113-production+truenas`). Releases published before kernel-keyed builds keep their `v<truenas>-memryx<sdk>-r<run>` tags; both install the same way, by the kernel their release notes record.
 
 > **Older one-liners:** `.../releases/latest/download/install.sh` still works, but it runs the installer attached to the current **Latest** release. Use `get.sh` below.
 
@@ -83,7 +83,7 @@ Releases are tagged by kernel: `k<kernel>-memryx<sdk>-r<run>` (for example `k6.1
 
 ### Prerequisites
 
-- A supported TrueNAS SCALE version (25.10, 27, or a 27 RC) on amd64 — see [Supported TrueNAS versions](#supported-truenas-versions) above; the installer auto-detects yours
+- A supported TrueNAS SCALE version (25.10, 27, or a 27 RC) on amd64 (see [Supported TrueNAS versions](#supported-truenas-versions) above; the installer auto-detects yours)
 - MemryX MX3 installed and visible: `lspci -d 1fe9:` (MemryX vendor ID `1fe9`)
 - Root/sudo access
 - Internet access (to download the release)
@@ -150,11 +150,12 @@ If a detector reports the chip-count error, update the firmware. **This only wor
 on bare metal:**
 
 ```bash
-sudo ./install.sh --update-firmware    # bare-metal TrueNAS: flashes + tells you to power-cycle
+# bare-metal TrueNAS: flashes + tells you to power-cycle
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --update-firmware
 ```
 
 **On a hypervisor with PCIe passthrough, you cannot flash from inside the TrueNAS
-VM** — VFIO silently swallows the QSPI writes (the flash reports success but
+VM**: VFIO silently swallows the QSPI writes (the flash reports success but
 nothing changes). Flash from the **hypervisor host** instead: shut down the VM,
 `echo <BDF> > /sys/bus/pci/drivers/vfio-pci/unbind` (BDF from `lspci -d 1fe9:`),
 run `mx3_driver_pub/tools/flash_update_tool/bin/x86_64/pcieupdateflash -f
@@ -166,7 +167,7 @@ physical host (a reboot does not re-load QSPI firmware). See
 
 Frigate's `memryx` detector needs a **privileged** container with the device, the
 manager socket, and `device: PCIe:0`. The TrueNAS **catalog** Frigate app cannot
-do privileged — install Frigate as a **Custom App** (Apps → Discover → *Install
+do privileged, so install Frigate as a **Custom App** (Apps → Discover → *Install
 via YAML*).
 
 ### 1. Custom App compose
@@ -175,7 +176,7 @@ via YAML*).
 services:
   frigate:
     image: ghcr.io/blakeblackshear/frigate:0.17.1
-    privileged: true                       # REQUIRED — SYS_RAWIO alone is NOT enough
+    privileged: true                       # REQUIRED: SYS_RAWIO alone is NOT enough
     shm_size: "512mb"                       # size to your camera count
     devices:
       - /dev/memx0:/dev/memx0
@@ -189,8 +190,8 @@ services:
 
 > **`privileged: true` is mandatory.** The detector `mmap`s the chip's PCIe BAR
 > memory; a non-privileged container can open `/dev/memx0` but reads garbage back
-> (the `301989888 chips` error). `cap_add: [SYS_RAWIO]` is **not** sufficient —
-> confirmed on hardware.
+> (the `301989888 chips` error). `cap_add: [SYS_RAWIO]` is **not** sufficient
+> (confirmed on hardware).
 
 ### 2. Detector config
 
@@ -202,7 +203,7 @@ detectors:
 ```
 
 > **Don't omit `device: PCIe:0`.** Frigate's `device` defaults to `"PCIe"` but is
-> parsed as `device.split(":")[1]` — a bare `"PCIe"` raises `IndexError` and the
+> parsed as `device.split(":")[1]`, so a bare `"PCIe"` raises `IndexError` and the
 > detector crashes.
 
 `.dfp` models are downloaded by Frigate at runtime (default `model_type: yolonas`).
@@ -218,7 +219,7 @@ for model configuration.
   update changes the kernel, re-run `get.sh` to install the build for the new
   kernel. See [troubleshooting](docs/troubleshooting.md#devmemx0-does-not-appear-after-a-truenas-update).
 - The unsigned kernel module may require disabling Secure Boot.
-- Firmware is bundled and redistributable — no MemryX download at install time.
+- Firmware is bundled and redistributable: no MemryX download at install time.
   The on-board QSPI flash is **not** re-flashed automatically; see
   [docs/troubleshooting.md](docs/troubleshooting.md) if the firmware version is
   reported as mismatched.
@@ -244,10 +245,10 @@ The `memryx.raw` sysext contains:
 | `mxa_manager` + `mxa-manager.service` | Device-management daemon, exposes `/run/mxa_manager` | [MxAccl](https://github.com/memryx/MxAccl), MPL-2.0 |
 | `memryx-load.service` | Loads the kernel module on boot (oneshot) | this repo, MIT |
 | `cascade*.bin` | MX3 firmware (anti-rollback cnt ≥ 6) | MemryX firmware license (redistributable exact copies) |
-| `flash/pcieupdateflash`, `read_fwver` | Firmware flash tools (for `--update-firmware`) | mx3_driver_pub `tools/`, GPLv2+ |
+| `flash/pcieupdateflash`, `check_version`, `read_fwver` | Firmware flash tools (for `--update-firmware`) | mx3_driver_pub `tools/`, GPLv2+ |
 | `51-memryx-udev.rules` | `/dev/memx*` permissions (`0666`) | this repo, MIT |
 
-Everything is bundled in the sysext — there is **no install-time download from
+Everything is bundled in the sysext: there is **no install-time download from
 MemryX**.
 
 ## License
@@ -263,6 +264,6 @@ blobs are redistributable exact copies under MemryX's firmware license. See
 
 ## Credits
 
-- [truenas-community-sysexts/hailo8-support](https://github.com/truenas-community-sysexts/hailo8-support) and [coral-pcie-support](https://github.com/truenas-community-sysexts/coral-pcie-support) — project structure, scripts, and CI workflows adapted from scyto's sibling accelerator sysexts
-- [memryx/mx3_driver_pub](https://github.com/memryx/mx3_driver_pub) — MX3 kernel driver source mirror
-- [memryx/MxAccl](https://github.com/memryx/MxAccl) — MemryX C++ runtime + `mxa-manager` daemon
+- [truenas-community-sysexts/hailo8-support](https://github.com/truenas-community-sysexts/hailo8-support) and [coral-pcie-support](https://github.com/truenas-community-sysexts/coral-pcie-support): project structure, scripts, and CI workflows adapted from scyto's sibling accelerator sysexts
+- [memryx/mx3_driver_pub](https://github.com/memryx/mx3_driver_pub): MX3 kernel driver source mirror
+- [memryx/MxAccl](https://github.com/memryx/MxAccl): MemryX C++ runtime + `mxa-manager` daemon

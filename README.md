@@ -20,7 +20,7 @@ the sysext. Miss any one and you'll see `Init DFP Runner failed` /
 
 1. **Bare-metal TrueNAS for the firmware step.** The card's firmware must be at
    **anti-rollback counter ≥ 6** for the SDK 2.1 runtime. If yours is older,
-   `sudo ./install.sh --update-firmware` flashes it — but **only on bare metal**.
+   `get.sh` with `--update-firmware` flashes it — but **only on bare metal**.
    Inside a **passthrough VM** the flash is silently swallowed by VFIO; you must
    flash from the **hypervisor host** and **fully power-cycle** (a reboot doesn't
    re-load QSPI firmware). See [Firmware](#firmware).
@@ -59,7 +59,7 @@ The table below is generated from the TrueNAS kernel map ([`.github/kernel-map.j
 
 Kernel matching is scoped to your TrueNAS train (25.04, 25.10, 27): the sysext also ships userspace (`libmemx`, `mx_accl`, `mxa_manager`) staged on a runner matched to that train's base system, so a build from another train is never served even when its kernel matches. A refused cross-train match prints a warning naming the release tag, and the installer exits with the usual no-match error.
 
-Releases are tagged by kernel: `k<kernel>-memryx<sdk>-r<run>` (for example `k6.12.105-memryx2.1-r17` for kernel `6.12.105-production+truenas`). Releases published before kernel-keyed builds keep their `v<truenas>-memryx<sdk>-r<run>` tags; both install the same way, by the kernel their release notes record.
+Releases are tagged by kernel: `k<kernel>-memryx<sdk>-r<run>` (for example `k6.12.113-memryx2.1-r19` for kernel `6.12.113-production+truenas`). Releases published before kernel-keyed builds keep their `v<truenas>-memryx<sdk>-r<run>` tags; both install the same way, by the kernel their release notes record.
 
 > **Older one-liners:** `.../releases/latest/download/install.sh` still works, but it runs the installer attached to the current **Latest** release. Use `get.sh` below.
 
@@ -150,7 +150,8 @@ If a detector reports the chip-count error, update the firmware. **This only wor
 on bare metal:**
 
 ```bash
-sudo ./install.sh --update-firmware    # bare-metal TrueNAS: flashes + tells you to power-cycle
+# bare-metal TrueNAS: flashes + tells you to power-cycle
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --update-firmware
 ```
 
 **On a hypervisor with PCIe passthrough, you cannot flash from inside the TrueNAS

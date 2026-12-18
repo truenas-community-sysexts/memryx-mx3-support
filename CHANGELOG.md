@@ -11,6 +11,8 @@ All notable changes to this project are documented here.
 - **Builds follow state, not events.** `plan-stable-builds.py` replaces `check-kernel-coverage.py` (and its Latest-is-a-k-tag guard: Latest has been a k-tag since r18) and the `scale-build` tag check. Every run, each kernel shipped by a downloadable version of a supported train gets a build of the current SDK if it has none, at most 4 dispatches a run. A pending build, a kept draft, or a build already queued or running counts as built; deleting a release forces a rebuild; a lost dispatch is planned again the next day; a build that failed in the last 7 days is skipped with a warning. A MemryX SDK bump rebuilds every supported kernel. `check-releases.yml` gained a `dry_run` input, and `build.yml`'s concurrency group is per build target, so several dispatches in a row no longer cancel each other.
 - **Runners pinned per train.** `resolve-runner.sh` is gone (it needed the GITMANIFEST 27 no longer publishes); 25.10 builds on `ubuntu-22.04`, 27 on `ubuntu-24.04`. `build.yml` takes the ISO URL and runner from the version's train and names its runs `Build <version> driver <sdk>`. A manual run must name the TrueNAS version and MemryX SDK; blank inputs no longer pick the newest tracked train. The driver and firmware refs, repo and apt channel still default to the tracked ones.
 - **Table.** The supported-versions table has a Train column, keys rows on the train in each release's notes header, and marks the rows of a train that gets no more builds (25.04, or a train past `supported_until`) as end of support.
+- **A signed-off build is a full release on any train (#41).** `promote.yml` promotes a preview (beta/RC) sign-off the same way as a stable one: full release, changelog, `verified-train` marker, in one update. The changelog counts from the previous full release of the same channel. Latest is the newest signed-off build on any train by build order (the `-r<N>` run number), not the newest stable version, and a late sign-off of an older build never moves it backwards. A preview release with no marker is approved for no train. Who installs what is unchanged: the marker limits a build to its train, and a stable box never installs a preview build.
+- **Preview follows TrueNAS 26 being renamed 27 (#32, #36).** 27.0.0-RC.1 was published under `iso.sys.truenas.net/TrueNAS-27-RC/`, not the tracked `TrueNAS-26-BETA/`, so the daily check missed it. `.github/scripts/latest-preview.py` now reads the server's root index (every channel) plus the tracked channel listing, and moves `truenas_preview.version` and `truenas_preview.channel_url` together. The docs call the preview train 27.
 
 ### Added
 
@@ -61,6 +63,8 @@ All notable changes to this project are documented here.
     Coverage only counts once the Latest release is a k-tag (the older
     one-liner runs Latest's installer); preview and cross-train builds never
     count. `promote.yml` takes a k-tag build's train from its notes header.
+    Superseded: `plan-stable-builds.py` replaced `check-kernel-coverage.py`
+    and its Latest guard (see the top of this file).
 - **Per-train approval, and a `get.sh` bootstrap.** A hardware test now approves
   a build for the TrueNAS train it was built for, and nothing unapproved is ever
   installed.
@@ -76,8 +80,9 @@ All notable changes to this project are documented here.
   - **Approved** means the release notes carry `<!-- verified-train: <train> -->`
     for the box's train, or the release is a full (non-prerelease) release with
     no marker at all (promoted before per-train sign-off, grandfathered for
-    every train). The train is the major version from 26 on (every 26.x
-    release, betas included, is train 26) and `major.minor` before that. There
+    every train). The train is the major version from 26 on (every 27.x
+    release, RCs included, is train 27; TrueNAS 26 was renamed 27 at its
+    first RC) and `major.minor` before that. There
     is no fallback to an unverified build, on stable or preview boxes: a beta
     box no longer installs an unverified beta build straight away.
   - The selection is one shared block, carried verbatim by `get.sh`,
@@ -85,6 +90,8 @@ All notable changes to this project are documented here.
     a self-contained `curl | bash` script); `tests/test_release_selection.py`
     fails CI when the copies drift. The exact-TrueNAS-version match that picks a
     release is unchanged; approval is one extra filter on top of it.
+    Superseded: the match is by running kernel now (see Kernel-keyed
+    releases above).
   - Script-only modes (`--check`, `--help`, `--uninstall`, a user-supplied
     image) load no module from the release, so they fall back to the newest
     approved release built for the box's **own train**, never one built for
@@ -96,7 +103,8 @@ All notable changes to this project are documented here.
     sign-off still promotes (prerelease cleared, Latest when it is the newest
     stable version, changelog appended) in the same update; a preview sign-off
     adds the marker only and the build stays a prerelease. Issues opened before
-    per-train approval keep working.
+    per-train approval keep working. Superseded by #41: a preview sign-off
+    promotes too, and Latest is the newest signed-off build on any train.
   - `install.sh` gained `--release=TAG`, and no longer fetches `memryx-lib.sh`
     from `releases/latest`: it uses the sibling file, the copy bundled in a
     local `.raw`, or the chosen release. `uninstall.sh` and `restore.sh` do the
@@ -174,6 +182,10 @@ CI/CD approach.
   channel. Preview builds publish as permanent pre-releases (label
   `preview-hardware-test`) and are never promoted to Latest, so stable installs are
   unaffected; `promote.yml` additionally refuses any `BETA`/`RC` tag.
+  Superseded: since #41 a preview sign-off makes a full release and
+  `promote.yml` no longer refuses `BETA`/`RC` tags; since #32 the preview
+  follows the release into a new channel directory (`TrueNAS-27-RC/` after
+  TrueNAS 26 was renamed 27).
 - **Full Frigate-ready host stack in one sysext.** Ships the MX3 PCIe kernel
   module, the MemryX userspace runtime (`libmemx` / `mx_accl`), the `mxa-manager`
   daemon, firmware, udev rules, and the boot-time PREINIT activation — everything
@@ -194,12 +206,16 @@ CI/CD approach.
   caps at Frigate's HailoRT pin.
 - **TrueNAS auto-tracking.** Daily check bumps the TrueNAS version/train and
   dispatches a kernel-matched build, same as the sibling sysexts.
+  Superseded: `plan-stable-builds.py` plans builds from the download
+  listings for every supported train (see the top of this file).
 - **`install.sh --check` / `--dry-run`.** Read-only probe (device node, module,
   daemon + socket, sysext merge, persistence, PREINIT registration, kernel match,
   PREINIT boot result) and a no-op validation mode.
 - **Prerelease + hardware-test gate.** Auto-builds publish as prereleases and open
   a `hardware-test` issue; closing it as completed promotes the build to Latest
-  (`promote.yml`).
+  (`promote.yml`). Superseded: a sign-off now approves the build for its own
+  train only, and `get.sh` does not read Latest (see per-train approval and
+  #41 above).
 - **Build-time smoke test.** Asserts required paths exist, key binaries are ELF,
   and the module vermagic matches the target kernel before publishing.
 

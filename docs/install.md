@@ -15,10 +15,10 @@ Each release ships:
   scripts
 
 Release tags encode the kernel the build targets and the MemryX SDK:
-`k<kernel>-memryx<sdk>-r<run>` (e.g. `k6.12.105-memryx2.1-r17`, the kernel
+`k<kernel>-memryx<sdk>-r<run>` (e.g. `k6.12.113-memryx2.1-r19`, the kernel
 cut at its first `-`). One build serves every TrueNAS version of its train
 that ships that kernel. Releases published before kernel-keyed builds keep
-their `v<truenas>-memryx<sdk>-r<run>` tags (e.g. `v25.10.4-memryx2.1-r12`);
+their `v<truenas>-memryx<sdk>-r<run>` tags (e.g. `v25.10.4-memryx2.1-r6`);
 both install the same way. The README supported versions table maps each
 kernel to the TrueNAS versions shipping it and the release serving them.
 
@@ -99,6 +99,15 @@ three flags `get.sh` reads itself:
 | `--repo=OWNER/NAME` | Point the selection and downloads at a fork (or `MEMRYX_REPO`) |
 | `--uninstall` | Run the approved release's `uninstall.sh` instead of `install.sh` |
 
+A `get.sh` install leaves no `install.sh` on the box, so run its other modes
+through `get.sh` too. `--check`, `--help` and `--update-firmware` run the
+approved release's `install.sh` without downloading an image:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --check
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --update-firmware
+```
+
 ## install.sh options
 
 | Option | Effect |
@@ -108,7 +117,8 @@ three flags `get.sh` reads itself:
 | `--repo=OWNER/NAME` | Download releases from a fork (or `MEMRYX_REPO` env var) |
 | `--release=TAG` | Install that release (no selection); with a local image, record it as that release's image |
 | `--check` | Read-only probe of an existing install; exits 1 on any failure |
-| `--update-firmware` | Flash the bundled MX3 firmware (bare metal only) |
+| `--update-firmware` | Flash the bundled MX3 firmware (bare metal only); asks for confirmation on the terminal |
+| `--force` | With `--update-firmware`: flash without the confirmation prompt (needed when there is no terminal) |
 | `--dry-run` | Validate downloads/checksums/network without modifying the system |
 | `--help` | Usage |
 

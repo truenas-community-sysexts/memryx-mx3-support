@@ -4,7 +4,7 @@ Start with the built-in probe — it checks every failure point and prints a hin
 for each:
 
 ```bash
-sudo ./install.sh --check
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --check
 ```
 
 ## `/dev/memx0` does not appear after a TrueNAS update
@@ -30,7 +30,7 @@ working. To recover:
 3. Re-run the installer. It reads the running kernel and installs the
    approved build for it, whichever TrueNAS version that build was made
    for. Releases are tagged by kernel (`k<kernel>-memryx<sdk>-r<run>`, e.g.
-   `k6.12.105-...` for kernel `6.12.105-production+truenas`); older ones use
+   `k6.12.113-...` for kernel `6.12.113-production+truenas`); older ones use
    `v<truenas>-...` tags, and either way the release notes record the exact
    `Target kernel`:
    ```bash
@@ -146,7 +146,8 @@ cat /sys/memx0/verinfo            # FW_CommitID = current firmware rev
 The sysext bundles a cnt ≥ 6 image plus the flash tools. To update **on bare-metal
 TrueNAS**:
 ```bash
-sudo ./install.sh --update-firmware       # flashes, then tells you to power-cycle
+# flashes, then tells you to power-cycle
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --update-firmware
 ```
 Then **fully power off and on** — the card only re-reads QSPI firmware at power-on;
 a soft reboot is not enough.
@@ -173,8 +174,8 @@ sudo midclt call initshutdownscript.query | python3 -m json.tool   # look for me
 journalctl -b -t memryx-preinit                                    # this boot's log
 ```
 
-A successful run ends with a `Done` line. If there's no entry, re-run
-`install.sh` to re-register PREINIT.
+A successful run ends with a `Done` line. If there's no entry, re-run the
+`get.sh` one-liner to re-register PREINIT.
 
 ## Secure Boot
 

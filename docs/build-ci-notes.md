@@ -7,7 +7,7 @@ hardware build. Living document; update when a decision changes.
 ## What CI builds
 
 `memryx.raw` — a sysext (`ID=_any`) containing the MX3 PCIe kernel module, the
-MemryX userspace runtime + `mxa-manager` daemon, the firmware, the two systemd
+MemryX userspace runtime + `mxa-manager` daemon, the firmware and flash tools, the two systemd
 units, the udev rule, and the bundled PREINIT script. The build runs on a
 GLIBC-matched Ubuntu runner (~10–20 min including the ISO download).
 
@@ -16,13 +16,20 @@ Steps (see [`build.yml`](../.github/workflows/build.yml)):
 1. Download + checksum-verify the TrueNAS ISO; extract kernel headers from the
    nested `rootfs.squashfs`; detect `REAL_KVER` and the kernel's GCC major.
 2. Clone [`mx3_driver_pub`](https://github.com/memryx/mx3_driver_pub) at the
-   tracked `driver_ref` and compile `memx_cascade_plus_pcie.ko` against those
-   exact headers with the kernel-matching GCC.
-3. Add `developer.memryx.com/deb <channel> main`, resolve the concrete patch
+   tracked `driver_ref`, apply `patches/*.patch` with
+   [`apply-driver-patches.sh`](../.github/scripts/apply-driver-patches.sh)
+   (it skips a patch the ref already carries and fails if one no longer
+   applies), and compile `memx_cascade_plus_pcie.ko` against those exact
+   headers with the kernel-matching GCC.
+3. Clone `mx3_driver_pub` again at the tracked `firmware_ref` for the firmware
+   blobs and the prebuilt x86_64 flash tools (item 4 under
+   [Verification status](#verification-status) explains why it is a separate
+   ref).
+4. Add `developer.memryx.com/deb <channel> main`, resolve the concrete patch
    version of `memx-drivers` / `memx-accl` / `mxa-manager` matching the tracked
    SDK (`<sdk>.*`, mirroring Frigate's pin), `apt-get download` them, and
    `dpkg-deb -x` the userspace files.
-4. Assemble the sysext tree, `mksquashfs`, and smoke-test the result (required
+5. Assemble the sysext tree, `mksquashfs`, and smoke-test the result (required
    paths present, key binaries are ELF, module vermagic references `REAL_KVER`).
 
 ## The source-vs-deb split
@@ -102,6 +109,7 @@ bump on one channel builds just that channel.
   "memryx": {
     "sdk": "2.1",                       // major.minor; userspace debs pinned <sdk>.*
     "driver_ref": "v2.1.0",             // mx3_driver_pub tag the .ko is built from
+    "firmware_ref": "v2.2.0",           // mx3_driver_pub tag the firmware + flash tools come from
     "driver_repo": "memryx/mx3_driver_pub",
     "apt_channel": "stable"             // stable | early_access
   }
@@ -113,7 +121,7 @@ in `lint.yml`.
 
 ## Release tagging + promotion
 
-- **Tag:** `k<kernel>-memryx<sdk>-r<run_number>` (e.g. `k6.12.105-memryx2.1-r17`,
+- **Tag:** `k<kernel>-memryx<sdk>-r<run_number>` (e.g. `k6.12.113-memryx2.1-r19`,
   the kernel cut at its first `-`), titled `Kernel <kernel> (TrueNAS <version>) -
   MemryX SDK <sdk> (r<run>)`. Releases from before kernel-keyed builds keep their
   `v<truenas>-memryx<sdk>-r<run>` tags. The `-r<run>` suffix is monotonic per
@@ -158,7 +166,13 @@ release's kernel. The pipeline is keyed accordingly:
   from the releases every run, so deleting a failed build forces a rebuild.
   Preview (BETA/RC) builds and builds from another train never count
   ([`plan-stable-builds.py`](../.github/scripts/plan-stable-builds.py)).
-- A new kernel, an SDK bump, or an unresolvable kernel always builds.
+- A new kernel or an SDK bump gets a build, and a version whose kernel
+  cannot be read is built once in case it ships a new one. The daily check
+  dispatches at most 4 builds a run (newest train and version first; the
+  rest wait for the next run), and skips a version whose build failed in
+  the last 7 days, with a warning, so a broken build does not take a slot
+  every day. Fix it and run `build.yml` by hand, or wait for the failure to
+  age out.
 - `install.sh` (and `get.sh`, `uninstall.sh` and `restore.sh`, which carry the
   same selection code) matches `uname -r` against a release's `Target kernel`
   row, falling back to the short kernel in a k-tag when a body lost its row

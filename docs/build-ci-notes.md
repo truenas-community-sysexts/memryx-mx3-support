@@ -6,23 +6,30 @@ hardware build. Living document; update when a decision changes.
 
 ## What CI builds
 
-`memryx.raw` — a sysext (`ID=_any`) containing the MX3 PCIe kernel module, the
-MemryX userspace runtime + `mxa-manager` daemon, the firmware, the two systemd
+`memryx.raw`: a sysext (`ID=_any`) containing the MX3 PCIe kernel module, the
+MemryX userspace runtime + `mxa-manager` daemon, the firmware and flash tools, the two systemd
 units, the udev rule, and the bundled PREINIT script. The build runs on a
-GLIBC-matched Ubuntu runner (~10–20 min including the ISO download).
+GLIBC-matched Ubuntu runner (~10-20 min including the ISO download).
 
 Steps (see [`build.yml`](../.github/workflows/build.yml)):
 
 1. Download + checksum-verify the TrueNAS ISO; extract kernel headers from the
    nested `rootfs.squashfs`; detect `REAL_KVER` and the kernel's GCC major.
 2. Clone [`mx3_driver_pub`](https://github.com/memryx/mx3_driver_pub) at the
-   tracked `driver_ref` and compile `memx_cascade_plus_pcie.ko` against those
-   exact headers with the kernel-matching GCC.
-3. Add `developer.memryx.com/deb <channel> main`, resolve the concrete patch
+   tracked `driver_ref`, apply `patches/*.patch` with
+   [`apply-driver-patches.sh`](../.github/scripts/apply-driver-patches.sh)
+   (it skips a patch the ref already carries and fails if one no longer
+   applies), and compile `memx_cascade_plus_pcie.ko` against those exact
+   headers with the kernel-matching GCC.
+3. Clone `mx3_driver_pub` again at the tracked `firmware_ref` for the firmware
+   blobs and the prebuilt x86_64 flash tools (item 4 under
+   [Verification status](#verification-status) explains why it is a separate
+   ref).
+4. Add `developer.memryx.com/deb <channel> main`, resolve the concrete patch
    version of `memx-drivers` / `memx-accl` / `mxa-manager` matching the tracked
    SDK (`<sdk>.*`, mirroring Frigate's pin), `apt-get download` them, and
    `dpkg-deb -x` the userspace files.
-4. Assemble the sysext tree, `mksquashfs`, and smoke-test the result (required
+5. Assemble the sysext tree, `mksquashfs`, and smoke-test the result (required
    paths present, key binaries are ELF, module vermagic references `REAL_KVER`).
 
 ## The source-vs-deb split
@@ -38,7 +45,7 @@ userspace stack is taken from MemryX's official redistributable `.deb` packages,
 - Every deb's payload is redistributable (GPLv2 / MPL-2.0 / redistributable
   firmware), so shipping it in the release is fine.
 
-The DKMS module *source* shipped inside `memx-drivers` is ignored — we build the
+The DKMS module *source* shipped inside `memx-drivers` is ignored; we build the
 `.ko` ourselves so it targets the TrueNAS kernel, not the install host's.
 
 ## Version tracking ([`check-releases.yml`](../.github/workflows/check-releases.yml))
@@ -78,8 +85,8 @@ bump on one channel builds just that channel.
 - **MemryX half**: parses
   [Frigate's `docker/memryx/user_installation.sh`](https://github.com/blakeblackshear/frigate/blob/dev/docker/memryx/user_installation.sh)
   for the `memx-drivers=<sdk>.*` pin (currently `2.1`). Frigate explicitly
-  supports one SDK at a time, so its pin **is** the target — the same cap-at-the-
-  consumer logic the Hailo sysext uses. When the pin moves, the workflow resolves
+  supports one SDK at a time, so its pin **is** the target (the same
+  cap-at-the-consumer logic the Hailo sysext uses). When the pin moves, the workflow resolves
   the matching `mx3_driver_pub` source tag (e.g. SDK `2.1` → `v2.1.0`) and bumps
   `memryx.sdk` + `memryx.driver_ref`.
 
@@ -102,6 +109,7 @@ bump on one channel builds just that channel.
   "memryx": {
     "sdk": "2.1",                       // major.minor; userspace debs pinned <sdk>.*
     "driver_ref": "v2.1.0",             // mx3_driver_pub tag the .ko is built from
+    "firmware_ref": "v2.2.0",           // mx3_driver_pub tag the firmware + flash tools come from
     "driver_repo": "memryx/mx3_driver_pub",
     "apt_channel": "stable"             // stable | early_access
   }
@@ -113,7 +121,7 @@ in `lint.yml`.
 
 ## Release tagging + promotion
 
-- **Tag:** `k<kernel>-memryx<sdk>-r<run_number>` (e.g. `k6.12.105-memryx2.1-r17`,
+- **Tag:** `k<kernel>-memryx<sdk>-r<run_number>` (e.g. `k6.12.113-memryx2.1-r19`,
   the kernel cut at its first `-`), titled `Kernel <kernel> (TrueNAS <version>) -
   MemryX SDK <sdk> (r<run>)`. Releases from before kernel-keyed builds keep their
   `v<truenas>-memryx<sdk>-r<run>` tags. The `-r<run>` suffix is monotonic per
@@ -158,7 +166,14 @@ release's kernel. The pipeline is keyed accordingly:
   from the releases every run, so deleting a failed build forces a rebuild.
   Preview (BETA/RC) builds and builds from another train never count
   ([`plan-stable-builds.py`](../.github/scripts/plan-stable-builds.py)).
-- A new kernel, an SDK bump, or an unresolvable kernel always builds.
+- A new kernel or an SDK bump gets a build, and a version whose kernel
+  cannot be read is built once in case it ships a new one. The daily check
+  dispatches at most 4 stable builds a run (newest train and version first;
+  the rest wait for the next run), and skips a version whose build failed in
+  the last 7 days, with a warning, so a broken build does not take a slot
+  every day. Fix it and run `build.yml` by hand, or wait for the failure to
+  age out. The preview build is dispatched separately, outside the cap and
+  the skip, when the preview version or the SDK moves.
 - `install.sh` (and `get.sh`, `uninstall.sh` and `restore.sh`, which carry the
   same selection code) matches `uname -r` against a release's `Target kernel`
   row, falling back to the short kernel in a k-tag when a body lost its row
@@ -192,16 +207,16 @@ a broken sysext.
    `libmemx.so(.2.1.1)`, `libmx_accl.so(.2)`, `usr/bin/mxa_manager` (+ bonus
    `acclBench`) and all four `cascade*.bin` firmware blobs, and the smoke-test
    passed (paths present, binaries ELF, module vermagic matches the kernel). If a
-   future SDK renames/relocates these the build fails loudly — adjust the globs then.
+   future SDK renames/relocates these the build fails loudly; adjust the globs then.
 
-2. **GLIBC compatibility — confirmed on hardware (r1).** The module loaded
+2. **GLIBC compatibility: confirmed on hardware (r1).** The module loaded
    (`/dev/memx0` + `/dev/memx0_feature` created) and `ldd /usr/bin/mxa_manager`
    resolved every userspace lib (`libmemx.so`, `libmx_accl.so.2`, …) against the
    TrueNAS rootfs after the sysext merge + `ldconfig`. No GLIBC issue.
 
-3. **`mxa_manager` config — resolved (r3).** `mxa_manager` hardcodes
+3. **`mxa_manager` config: resolved (r3).** `mxa_manager` hardcodes
    `/etc/memryx/mxa_manager.conf` (no `--config` flag) and the **SDK 2.1 binary
-   reads it unconditionally**, exiting `critical` if it's missing — which a sysext
+   reads it unconditionally**, exiting `critical` if it's missing, which a sysext
    can't satisfy directly (no `/etc`). The `argc`-based "skip the conf if given
    CLI flags" branch in `main_linux.cpp` only exists in newer MxAccl (≥2.2); the
    r2 attempt to pass flags was confirmed on hardware to **not** help on 2.1.
@@ -214,15 +229,15 @@ a broken sysext.
    read by `dfp_executor.cpp` is guarded by an `exists()` check, so its absence is
    harmless.)
 
-4. **Firmware anti-rollback — resolved (r4), confirmed on hardware.** The SDK 2.1
+4. **Firmware anti-rollback: resolved (r4), confirmed on hardware.** The SDK 2.1
    runtime requires firmware **anti-rollback cnt ≥ 6**; cards with an older
    counter fail with `accelerator has <garbage> chips` (e.g. `301989888`). The
    firmware in the `driver_ref` (`v2.1.0`) tag is the OLD cnt-5 image, so we now
    source firmware from a separate **`firmware_ref`** (`v2.2.0`, the cnt ≥ 6
-   image) — kept independent of the SDK-matched `driver_ref` (the kernel module
+   image), kept independent of the SDK-matched `driver_ref` (the kernel module
    still builds from `driver_ref`). r4 also bundles the prebuilt GPLv2+ flash
    tools (`pcieupdateflash` etc.) under `/usr/lib/memryx/flash/` and adds
-   `install.sh --update-firmware`. **Flashing only works on bare metal** —
+   `install.sh --update-firmware`. **Flashing only works on bare metal**:
    `--update-firmware` calls `systemd-detect-virt` and refuses inside a VM,
    because VFIO passthrough silently swallows the QSPI write (confirmed on a
    Proxmox host: the in-guest flash reported OK but `verinfo` never changed;
@@ -233,10 +248,10 @@ a broken sysext.
 
 End-to-end validated on bare-metal-flashed hardware + TrueNAS-in-Proxmox:
 1. Kernel module + `mxa-manager` daemon (with `/etc/memryx/mxa_manager.conf`
-   materialized by the unit — r3).
+   materialized by the unit, r3).
 2. Firmware anti-rollback ≥ 6, flashed on **bare metal** + full power-cycle (r4).
 3. Frigate as a **privileged** Custom App (`privileged: true`; `cap_add:
-   SYS_RAWIO` confirmed **insufficient** — the detector `mmap`s the BAR memory)
+   SYS_RAWIO` confirmed **insufficient**, since the detector `mmap`s the BAR memory)
    with `device: PCIe:0`, `/dev/memx0`, and the `/run/mxa_manager` socket.
    The TrueNAS catalog app can't be privileged.
 

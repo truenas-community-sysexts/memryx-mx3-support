@@ -245,7 +245,7 @@ The `memryx.raw` sysext contains:
 | `mxa_manager` + `mxa-manager.service` | Device-management daemon, exposes `/run/mxa_manager` | [MxAccl](https://github.com/memryx/MxAccl), MPL-2.0 |
 | `memryx-load.service` | Loads the kernel module on boot (oneshot) | this repo, MIT |
 | `cascade*.bin` | MX3 firmware (anti-rollback cnt ≥ 6) | MemryX firmware license (redistributable exact copies) |
-| `flash/pcieupdateflash`, `read_fwver` | Firmware flash tools (for `--update-firmware`) | mx3_driver_pub `tools/`, GPLv2+ |
+| `flash/pcieupdateflash`, `check_version`, `read_fwver` | Firmware flash tools (for `--update-firmware`) | mx3_driver_pub `tools/`, GPLv2+ |
 | `51-memryx-udev.rules` | `/dev/memx*` permissions (`0666`) | this repo, MIT |
 
 Everything is bundled in the sysext: there is **no install-time download from

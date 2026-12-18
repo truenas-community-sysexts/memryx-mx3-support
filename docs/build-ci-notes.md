@@ -168,11 +168,12 @@ release's kernel. The pipeline is keyed accordingly:
   ([`plan-stable-builds.py`](../.github/scripts/plan-stable-builds.py)).
 - A new kernel or an SDK bump gets a build, and a version whose kernel
   cannot be read is built once in case it ships a new one. The daily check
-  dispatches at most 4 builds a run (newest train and version first; the
-  rest wait for the next run), and skips a version whose build failed in
+  dispatches at most 4 stable builds a run (newest train and version first;
+  the rest wait for the next run), and skips a version whose build failed in
   the last 7 days, with a warning, so a broken build does not take a slot
   every day. Fix it and run `build.yml` by hand, or wait for the failure to
-  age out.
+  age out. The preview build is dispatched separately, outside the cap and
+  the skip, when the preview version or the SDK moves.
 - `install.sh` (and `get.sh`, `uninstall.sh` and `restore.sh`, which carry the
   same selection code) matches `uname -r` against a release's `Target kernel`
   row, falling back to the short kernel in a k-tag when a body lost its row

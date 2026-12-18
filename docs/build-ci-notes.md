@@ -51,7 +51,7 @@ both; a TrueNAS-only bump on one channel builds just that channel.
 
 - **TrueNAS stable half**: identical to the sibling sysexts — newest stable
   `scale-build` tag, train resolved from `download.truenas.com`, gated on the ISO
-  being published. Bumps `truenas.version` / `truenas.train`. A new version
+  being published. Bumps that train's `version` in `truenas_trains`. A new version
   whose kernel an existing build already covers is not rebuilt (see
   [Kernel-keyed builds](#kernel-keyed-builds)).
 - **TrueNAS preview half**: tracks the latest TrueNAS beta or RC
@@ -79,11 +79,16 @@ both; a TrueNAS-only bump on one channel builds just that channel.
 
 ```json
 {
-  "truenas": { "version": "25.10.4", "train": "Goldeye" },
+  "truenas_trains": [               // every supported stable train, newest first
+    { "version": "27.0.1", "dir_url": "https://download.truenas.com/TrueNAS-27/",
+      "runner": "ubuntu-24.04" },
+    { "codename": "Goldeye", "version": "25.10.9",   // codename only before 26
+      "dir_url": "https://download.truenas.com/TrueNAS-SCALE-Goldeye/",
+      "runner": "ubuntu-22.04", "supported_until": "2028-12-08" }
+  ],
   "truenas_preview": {
-    "version": "27.0.0-RC.1",       // latest TrueNAS beta/RC; see latest-preview.py
-    "train": "Halfmoon",
-    "runner": "ubuntu-24.04",       // pinned: previews ship no GITMANIFEST to resolve from
+    "version": "27.0.0-RC.1",       // latest TrueNAS beta/RC; its train comes from the version
+    "runner": "ubuntu-24.04",       // pinned per train, like the stable trains
     "channel_url": "https://iso.sys.truenas.net/TrueNAS-27-RC/"  // moves with the release
   },
   "memryx": {

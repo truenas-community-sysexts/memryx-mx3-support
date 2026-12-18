@@ -91,7 +91,7 @@ do_check() {
         if systemd-detect-virt -q --vm 2>/dev/null; then
             hint_lines+=("    → firmware (anti-rollback cnt >= 6) must be flashed on the BARE-METAL host, not this VM")
         else
-            hint_lines+=("    → if a detector reports 'accelerator has <garbage> chips', run: sudo ./install.sh --update-firmware")
+            hint_lines+=("    → if a detector reports 'accelerator has <garbage> chips', run: curl -fsSL ${GET_SH_URL} | sudo bash -s -- --update-firmware")
         fi
     fi
 
@@ -746,6 +746,8 @@ approved_release_tag() {
 
 # REPO can be overridden via --repo=OWNER/NAME or MEMRYX_REPO env var.
 REPO="${MEMRYX_REPO:-truenas-community-sysexts/memryx-mx3-support}"
+# Hints name the get.sh one-liner: a get.sh install leaves no local install.sh.
+GET_SH_URL="https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh"
 # MEMRYX_RAW (the sysext image we activate) lives on the data pool and is set
 # to "${PERSIST_DIR}/memryx.raw" once the persistent pool is resolved below.
 MEMRYX_RAW=""
@@ -776,14 +778,15 @@ for arg in "$@"; do
             ;;
         --release=*)
             RELEASE_TAG="${arg#*=}"
-            [ -n "$RELEASE_TAG" ] || { echo "ERROR: --release= requires a release tag (e.g., --release=k6.12.105-memryx2.1-r17)" >&2; exit 2; }
+            [ -n "$RELEASE_TAG" ] || { echo "ERROR: --release= requires a release tag (e.g., --release=k6.12.113-memryx2.1-r19)" >&2; exit 2; }
             ;;
         --check) CHECK_MODE=1 ;;
         --dry-run) DRY_RUN=1 ;;
         --update-firmware) UPDATE_FW_MODE=1 ;;
         --force) FORCE=1 ;;
         --help)
-            echo "Usage: sudo ./install.sh [OPTIONS] [path-to-memryx.raw]"
+            echo "Usage: curl -fsSL ${GET_SH_URL} | sudo bash -s -- [OPTIONS]"
+            echo "   or: sudo ./install.sh [OPTIONS] [path-to-memryx.raw]   (from a checkout)"
             echo ""
             echo "Options:"
             echo "  --repo=OWNER/NAME             GitHub repo to download release from (default: truenas-community-sysexts/memryx-mx3-support)"
@@ -799,12 +802,11 @@ for arg in "$@"; do
             echo "  --help                        Show this help"
             echo ""
             echo "Examples:"
-            echo "  sudo ./install.sh --pool=fast"
-            echo "  sudo ./install.sh --check"
-            echo "  sudo ./install.sh --update-firmware"
-            echo "  sudo ./install.sh --dry-run"
+            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --pool=fast"
+            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --check"
+            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --update-firmware"
+            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --dry-run"
             echo "  sudo ./install.sh /tmp/memryx-input.raw"
-            echo "  curl -fsSL <url>/install.sh | sudo bash"
             exit 0
             ;;
         *)
@@ -957,7 +959,7 @@ fi
 
 if [ -n "$RELEASE_TAG" ]; then
     # Extract the MemryX SDK version from the tag for informational purposes.
-    # Tags look like k6.12.105-memryx2.1-r17 (kernel-keyed) or, before the
+    # Tags look like k6.12.113-memryx2.1-r19 (kernel-keyed) or, before the
     # kernel-keyed migration, v25.10.4-memryx2.1-r1.
     MEMRYX_SDK_VERSION=$(echo "$RELEASE_TAG" | sed -n 's/.*memryx\([0-9][0-9.]*[0-9]\).*/\1/p')
     if [ -z "$MEMRYX_SDK_VERSION" ]; then
@@ -1314,11 +1316,13 @@ if [ "$DRY_RUN" != "1" ]; then
         echo "Stack is up. For Frigate: run it PRIVILEGED with device /dev/memx0,"
         echo "volume /run/mxa_manager, and detector 'device: PCIe:0'. If a detector"
         echo "later reports 'accelerator has <garbage> chips', the card firmware is"
-        echo "too old — run: sudo ./install.sh --update-firmware  (bare metal only)."
+        echo "too old. Flash it (bare metal only) with:"
+        echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --update-firmware"
     else
         echo ""
         echo "WARNING: the MX3 stack did not fully come up (see the ✗ lines above)."
-        echo "  It will retry on boot. Re-run 'sudo ./install.sh --check' for a full probe."
+        echo "  It will retry on boot. For a full probe, run:"
+        echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --check"
     fi
 fi
 

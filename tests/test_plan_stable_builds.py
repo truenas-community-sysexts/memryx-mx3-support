@@ -152,6 +152,15 @@ class Coverage(unittest.TestCase):
                                                kver=K93, verified=["25.04"])]),
                          "k6.12.93-memryx2.1-r46")
 
+    def test_vtag_without_a_header_takes_its_train_from_the_tag(self):
+        # A headerless v-tag still names its version, so it covers only its
+        # own train (memryx's installer reads the train the same way).
+        body = f"| Target kernel | `{K93}` |\n"
+        rel = dict(release("v25.04.2-memryx2.1-r30", kver=K93), body=body)
+        self.assertEqual(run_coverage([rel]), "")
+        rel = dict(release("v25.10.5-memryx2.1-r40", kver=K93), body=body)
+        self.assertEqual(run_coverage([rel]), "v25.10.5-memryx2.1-r40")
+
 
 class PreviewExclusion(unittest.TestCase):
     def test_preview_tag_never_covers(self):

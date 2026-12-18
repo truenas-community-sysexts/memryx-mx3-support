@@ -15,8 +15,8 @@
 #
 # What it does:
 #   1. Reads the TrueNAS version (midclt call system.info) and derives the
-#      train: the major version from 26 on (every 26.x release, betas
-#      included, is train 26), major.minor before that (25.10). Reads the
+#      train: the major version from 26 on (every 27.x release, RCs
+#      included, is train 27), major.minor before that (25.10). Reads the
 #      running kernel (uname -r).
 #   2. Lists this repo's releases and picks the newest one approved for that
 #      train and built for that exact kernel (and, since the sysext also
@@ -66,8 +66,8 @@ except Exception as e:
     printf '%s\n' "$v"
 }
 
-# Train key of a TrueNAS version: the major version from 26 on (26.0.0-BETA.3
-# and 26.1.2 are both train 26), major.minor before that (25.10.7 is 25.10,
+# Train key of a TrueNAS version: the major version from 26 on (27.0.0-RC.1
+# and 27.0.1 are both train 27), major.minor before that (25.10.7 is 25.10,
 # 25.04.2.6 is 25.04). Fails on anything else. Copied verbatim from
 # nvidia-driver-support's get.sh; the selection's train_key applies the same
 # rule to the version in a release's notes header, and promote.yml's trainKey

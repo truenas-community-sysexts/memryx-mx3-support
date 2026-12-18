@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the built-in probe — it checks every failure point and prints a hint
+Start with the built-in probe. It checks every failure point and prints a hint
 for each:
 
 ```bash
@@ -72,13 +72,13 @@ on your train.
 
 ## `/dev/memx0` exists but Frigate can't use the MX3
 
-The device node alone is not enough — the **`mxa-manager` daemon** must be
+The device node alone is not enough: the **`mxa-manager` daemon** must be
 running and the container must see its socket.
 
-1. `systemctl status mxa-manager` — must be `active (running)`.
+1. `systemctl status mxa-manager`: must be `active (running)`.
    - If it's failing, check `journalctl -u mxa-manager -b`. The unit waits up to
      ~15s for `/dev/memx0`; if the card is absent it lands in `failed`.
-   - **`[critical] Config file not found at /etc/memryx/mxa_manager.conf`** — the
+   - **`[critical] Config file not found at /etc/memryx/mxa_manager.conf`**: the
      SDK 2.1 `mxa_manager` reads that hardcoded path unconditionally and a sysext
      can't ship `/etc`. Fixed in **r3+**, where an `ExecStartPre` copies the
      bundled conf into `/etc/memryx/` on every start. (r1/r2 hit this.) To fix an
@@ -90,9 +90,9 @@ running and the container must see its socket.
      rm -rf /run/systemd/system/mxa-manager.service.d   # drop any earlier override
      systemctl daemon-reload && systemctl reset-failed mxa-manager && systemctl restart mxa-manager
      ```
-2. `ls /run/mxa_manager` — the socket directory must exist (the daemon creates it).
+2. `ls /run/mxa_manager`: the socket directory must exist (the daemon creates it).
 3. The Frigate container must map **both** the device and the socket, and run
-   **`privileged: true`** (not just `cap_add: SYS_RAWIO` — confirmed insufficient).
+   **`privileged: true`** (not just `cap_add: SYS_RAWIO`, which is confirmed insufficient).
    The TrueNAS **catalog** app can't be privileged, so run Frigate as a **Custom
    App** (compose):
    ```yaml
@@ -115,7 +115,7 @@ CI tracks this automatically, so the Latest release should match Frigate's stabl
 
 ## `Init DFP Runner failed` / `accelerator has <garbage> chips`
 
-This is the most common MX3+Frigate failure and has **two independent causes** —
+This is the most common MX3+Frigate failure and has **two independent causes**;
 work through both. The tell-tale line is e.g.
 `Input DFP was compiled for 4 chips, but the connected accelerator has 301989888
 chips`, or `Driver required firmware anti_rollback cnt >= 6`.
@@ -131,7 +131,7 @@ acclBench -d /path/to/yolo_nas_s.dfp      # full init: should benchmark, no erro
 - **`acclBench` works on the host but Frigate still reports `301989888 chips`** →
   it's container privilege (cause 2). Frigate's detector `mmap`s the chip's BAR
   memory, which a non-privileged container can't do. Run Frigate as a **privileged
-  Custom App** (`privileged: true` — `cap_add: SYS_RAWIO` is **not** enough). The
+  Custom App** (`privileged: true`; `cap_add: SYS_RAWIO` is **not** enough). The
   TrueNAS catalog app can't be privileged; see the [README](../README.md#using-with-frigate).
 
 ## Firmware
@@ -149,11 +149,11 @@ TrueNAS**:
 # flashes, then tells you to power-cycle
 curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash -s -- --update-firmware
 ```
-Then **fully power off and on** — the card only re-reads QSPI firmware at power-on;
+Then **fully power off and on**: the card only re-reads QSPI firmware at power-on;
 a soft reboot is not enough.
 
 **On a hypervisor (PCIe passthrough), you cannot flash from inside the TrueNAS
-VM.** VFIO silently swallows the QSPI writes — the flash tool reports success but
+VM.** VFIO silently swallows the QSPI writes: the flash tool reports success but
 `verinfo`'s `FW_CommitID` never changes. `--update-firmware` detects the VM and
 refuses with instructions. Flash from the **hypervisor host**:
 ```bash

@@ -31,9 +31,9 @@ daemon is not running on the host, the MX3 is visible but unusable.
 
 Consequence: the sysext must ship and run the full host stack, not just a module:
 
-1. **`memx_cascade_plus_pcie.ko`** — the PCIe kernel module
-2. **`libmemx*` / `libmx*`** — the userspace C API + `mx_accl` C++ runtime
-3. **`mxa_manager`** — the device-management daemon, run as a persistent service
+1. **`memx_cascade_plus_pcie.ko`**: the PCIe kernel module
+2. **`libmemx*` / `libmx*`**: the userspace C API + `mx_accl` C++ runtime
+3. **`mxa_manager`**: the device-management daemon, run as a persistent service
 4. **firmware**, **udev rules**
 
 ## What gets built where
@@ -127,17 +127,17 @@ driver's `request_firmware()` path looks.
 
 Two units, mirroring MemryX's own split (driver package vs. manager package):
 
-- **`memryx-load.service`** — `Type=oneshot`, insmods `memx_cascade_plus_pcie.ko`
+- **`memryx-load.service`**: `Type=oneshot`, insmods `memx_cascade_plus_pcie.ko`
   (guarded by `[ -e /sys/module/... ]` so it no-ops if PREINIT already loaded it),
   ordered `Before=docker.service mxa-manager.service`.
-- **`mxa-manager.service`** — `Type=simple`, runs `/usr/bin/mxa_manager`, waits
+- **`mxa-manager.service`**: `Type=simple`, runs `/usr/bin/mxa_manager`, waits
   (bounded) for `/dev/memx0`, creates `/run/mxa_manager` (0777), ordered
   `After=memryx-load.service` and `Before=docker.service`. Adapted from MemryX's
   upstream `debian_manager/mxa-manager.service`; it runs as `root` rather than the
   upstream dedicated `mxa-manager` sysuser, because a sysext-shipped `sysusers.d`
   entry isn't reliably created before the PREINIT merge on TrueNAS. The daemon
   hardcodes its config path to `/etc/memryx/mxa_manager.conf` and the SDK 2.1
-  binary exits if it's absent, but a sysext can't ship `/etc` — so the conf is
+  binary exits if it's absent, but a sysext can't ship `/etc`, so the conf is
   bundled at `/usr/lib/memryx/mxa_manager.conf` and an `ExecStartPre` copies it
   into `/etc/memryx/` on every start.
 
@@ -170,11 +170,11 @@ wipes). The PREINIT script re-activates it on every boot.
 
 | Component | License | Redistributable? |
 | --- | --- | --- |
-| `memx_cascade_plus_pcie.ko` (from `kdriver`) | GPLv2 | Yes — built from source |
+| `memx_cascade_plus_pcie.ko` (from `kdriver`) | GPLv2 | Yes, built from source |
 | `libmemx.so` (userspace C API, from `memx-drivers`) | GPLv2 | Yes |
 | `mx_accl` runtime, `mxa_manager` (from MxAccl) | MPL-2.0 | Yes |
 | flash tool (`tools/flash_update_tool`) | GPLv2+ | Yes |
-| firmware (`cascade*.bin`) | MemryX firmware license | Yes — "free to use and redistribute exact copies"; source not available |
+| firmware (`cascade*.bin`) | MemryX firmware license | Yes: "free to use and redistribute exact copies"; source not available |
 | first-party scripts/units/workflows | MIT | — |
 
 Every bundled artifact is redistributable, which is why the full stack can ship in

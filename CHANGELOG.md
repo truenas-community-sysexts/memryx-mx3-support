@@ -140,16 +140,16 @@ CI/CD approach.
   `install.sh`, `restore.sh` and the build and release-check workflows now match in `awk` or
   give `grep` a here-string.
 
-### Hardware bring-up fixes (r2–r4)
+### Hardware bring-up fixes (r2-r4)
 
-- **r2** — prerelease `install.sh` couldn't fetch `memryx-lib.sh` from
+- **r2**: prerelease `install.sh` couldn't fetch `memryx-lib.sh` from
   `releases/latest` (a fresh repo has no Latest); now bundled in the `.raw` and
   extracted from a local image.
-- **r3** — `mxa-manager` died with `Config file not found at
+- **r3**: `mxa-manager` died with `Config file not found at
   /etc/memryx/mxa_manager.conf` (the SDK 2.1 binary reads that hardcoded path
   unconditionally; a sysext can't ship `/etc`). The unit now copies a bundled
   conf into `/etc/memryx/` via `ExecStartPre` on every start.
-- **r4** — **firmware anti-rollback**: the SDK 2.1 runtime requires firmware
+- **r4**: **firmware anti-rollback**: the SDK 2.1 runtime requires firmware
   cnt ≥ 6, but the `v2.1.0`-tag firmware we shipped was the stale cnt-5 image
   (cards failed with `accelerator has <garbage> chips`). Firmware now comes from
   a separate **`firmware_ref`** (`v2.2.0`, cnt ≥ 6); added `install.sh
@@ -163,8 +163,8 @@ CI/CD approach.
   via the idempotent `.github/scripts/apply-driver-patches.sh`. The first patch
   gates the un-guarded `fops_read`/`fops_write` `wait timeout N(s), retrying
   again` `pr_info` logs behind `#ifdef DEBUG` (matching every other diagnostic in
-  that file), so an idle-but-open accelerator — Frigate holding the device
-  between motion-gated detections — no longer floods the kernel log every ~10s on
+  that file), so an idle-but-open accelerator (Frigate holding the device
+  between motion-gated detections) no longer floods the kernel log every ~10s on
   a perfectly healthy card. Upstreamed as `scyto/mx3_driver_pub` branch
   `gate-fops-timeout-debug-logs` (PR pending); the applier auto-skips the patch
   once the fix lands in the pinned `driver_ref`.
@@ -188,7 +188,7 @@ CI/CD approach.
   TrueNAS 26 was renamed 27).
 - **Full Frigate-ready host stack in one sysext.** Ships the MX3 PCIe kernel
   module, the MemryX userspace runtime (`libmemx` / `mx_accl`), the `mxa-manager`
-  daemon, firmware, udev rules, and the boot-time PREINIT activation — everything
+  daemon, firmware, udev rules, and the boot-time PREINIT activation: everything
   Frigate's `memryx` detector needs on the host.
 - **Two-source build.** `build.yml` compiles `memx_cascade_plus_pcie.ko` from
   [memryx/mx3_driver_pub](https://github.com/memryx/mx3_driver_pub) (GPLv2) against
@@ -202,7 +202,7 @@ CI/CD approach.
   `/sys/module/memx_cascade_plus_pcie`), with restart-loop caps.
 - **Frigate SDK cap.** `check-releases.yml` parses Frigate's
   `docker/memryx/user_installation.sh` for the pinned MemryX SDK (currently 2.1)
-  and resolves the matching driver source tag — mirroring how the Hailo sysext
+  and resolves the matching driver source tag, mirroring how the Hailo sysext
   caps at Frigate's HailoRT pin.
 - **TrueNAS auto-tracking.** Daily check bumps the TrueNAS version/train and
   dispatches a kernel-matched build, same as the sibling sysexts.

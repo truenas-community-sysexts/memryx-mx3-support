@@ -7,11 +7,11 @@ For the quick path, see the [README](../README.md#quick-start).
 
 Each release ships:
 
-- `memryx.raw` + `memryx.raw.sha256` — the sysext image and its checksum
+- `memryx.raw` + `memryx.raw.sha256`: the sysext image and its checksum
 - `memryx.kver`: the exact kernel the image targets, one line, for tooling
   (the installers read the release notes' `Target kernel` row instead, the one
   key every release has)
-- `install.sh`, `restore.sh`, `uninstall.sh`, `memryx-lib.sh` — the install-side
+- `install.sh`, `restore.sh`, `uninstall.sh`, `memryx-lib.sh`: the install-side
   scripts
 
 Release tags encode the kernel the build targets and the MemryX SDK:

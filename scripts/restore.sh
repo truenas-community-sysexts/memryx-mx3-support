@@ -448,7 +448,7 @@ echo "=== Removing MemryX MX3 sysext ==="
 # refcount stays > 0 (and the .ko can't be unloaded) while it runs. Also mask
 # nothing — the unit lives in the sysext, which we drop below, so it simply
 # disappears once unmerged.
-if systemctl list-unit-files 2>/dev/null | awk '{print $1}' | grep -qx 'mxa-manager.service'; then
+if systemctl list-unit-files 2>/dev/null | awk '$1 == "mxa-manager.service" {f = 1} END {exit !f}'; then
     echo "Stopping mxa-manager daemon..."
     systemctl stop mxa-manager 2>/dev/null || echo "WARNING: could not stop mxa-manager (may already be stopped)"
 fi
@@ -458,7 +458,7 @@ fi
 # running consumers, leaving a half-state that confuses on next operation.
 NEEDS_REBOOT=0
 mod="memx_cascade_plus_pcie"
-if lsmod 2>/dev/null | awk '{print $1}' | grep -qx "$mod"; then
+if lsmod 2>/dev/null | awk -v m="$mod" '$1 == m {f = 1} END {exit !f}'; then
     REFCNT=$(lsmod | awk -v m="$mod" '$1 == m {print $3}')
     if [ "${REFCNT:-0}" -gt 0 ]; then
         echo "${mod} is currently in use (refcount: ${REFCNT})."

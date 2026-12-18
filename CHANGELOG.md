@@ -119,6 +119,10 @@ CI/CD approach.
   correct it (seen on TrueNAS 26.0.0-BETA.3 hardware). New build-time patch
   `patches/0002-pcie-devnode-mode-octal.patch` makes it octal `0666` in both driver copies; the
   applier skips it once upstream fixes the pinned tag.
+- **`grep -q` no longer reads from a pipe under `pipefail`.** It exits at its first match, so the
+  command feeding it could die of SIGPIPE and turn a match into a failure (shellcheck SC2337).
+  `install.sh`, `restore.sh` and the build and release-check workflows now match in `awk` or
+  give `grep` a here-string.
 
 ### Hardware bring-up fixes (r2–r4)
 

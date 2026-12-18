@@ -803,7 +803,7 @@ jobs:
             if [ ! -f "$path" ]; then
               echo "::error title=smoke-test::missing in memryx.raw: ${rel}"; fail=1; return
             fi
-            if ! file "$path" | grep -q 'ELF'; then
+            if ! grep -q 'ELF' <<< "$(file "$path")"; then
               echo "::error title=smoke-test::not an ELF binary: ${rel}"; file "$path"; fail=1; return
             fi
             echo "  ok (ELF): ${rel}"
@@ -848,7 +848,7 @@ jobs:
             VERMAGIC=$(modinfo -F vermagic "$KO_PATH" 2>/dev/null || true)
             if [ -z "$VERMAGIC" ]; then
               echo "::error title=smoke-test::could not read vermagic from memx_cascade_plus_pcie.ko"; fail=1
-            elif ! printf '%s' "$VERMAGIC" | grep -qF "$REAL_KVER"; then
+            elif ! grep -qF "$REAL_KVER" <<< "$VERMAGIC"; then
               echo "::error title=smoke-test::memx_cascade_plus_pcie.ko vermagic does not reference REAL_KVER (${REAL_KVER}); got: ${VERMAGIC}"; fail=1
             else
               echo "  ok: memx_cascade_plus_pcie.ko vermagic references ${REAL_KVER}"

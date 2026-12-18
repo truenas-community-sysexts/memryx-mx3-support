@@ -55,8 +55,9 @@ items that need confirmation on the first real hardware run.
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ resolve:  read tracked-versions.json → TrueNAS ver/train,     │
-│           MemryX SDK + driver_ref + apt_channel, runner       │
+│ resolve:  TrueNAS version + MemryX SDK (required inputs);     │
+│           the version's train → ISO URL, runner, train label; │
+│           driver_ref + apt_channel default to tracked values  │
 ├──────────────────────────────────────────────────────────────┤
 │ build (on the GLIBC-matched runner):                          │
 │  1. Download + verify the TrueNAS ISO                         │

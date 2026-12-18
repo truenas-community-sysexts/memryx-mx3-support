@@ -63,6 +63,7 @@ jobs:
           print(f"memryx_sdk={s['memryx']['sdk']}")
           print(f"driver_ref={s['memryx']['driver_ref']}")
           print(f"driver_repo={s['memryx'].get('driver_repo', 'memryx/mx3_driver_pub')}")
+          print(f"apt_channel={s['memryx'].get('apt_channel', 'stable')}")
           PY
 
       # -----------------------------------------------------------------------
@@ -403,25 +404,6 @@ jobs:
           PY
 
       # -----------------------------------------------------------------------
-      # The SDK values the stable dispatch sends: the tracked ones, or the
-      # ones the write step just committed.
-      # -----------------------------------------------------------------------
-      - name: Read MemryX build inputs
-        id: sdk
-        if: ${{ !inputs.dry_run && steps.plan.outputs.builds != '' && steps.plan.outputs.builds != '[]' }}
-        run: |
-          set -o pipefail
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          with open('.github/tracked-versions.json') as f:
-              m = json.load(f)['memryx']
-          print(f"memryx_sdk={m['sdk']}")
-          print(f"driver_ref={m['driver_ref']}")
-          print(f"driver_repo={m.get('driver_repo', 'memryx/mx3_driver_pub')}")
-          print(f"apt_channel={m.get('apt_channel', 'stable')}")
-          PY
-
-      # -----------------------------------------------------------------------
       # Dispatch build.yml:
       #   - stable: every build the plan step listed, each with its train's
       #     ISO URL and runner.
@@ -468,10 +450,11 @@ jobs:
         uses: actions/github-script@v9
         env:
           BUILDS: ${{ steps.plan.outputs.builds }}
-          MEMRYX_SDK: ${{ steps.sdk.outputs.memryx_sdk }}
-          DRIVER_REF: ${{ steps.sdk.outputs.driver_ref }}
-          DRIVER_REPO: ${{ steps.sdk.outputs.driver_repo }}
-          APT_CHANNEL: ${{ steps.sdk.outputs.apt_channel }}
+          # The SDK the plan step used: this run's bump, else the tracked one.
+          MEMRYX_SDK: ${{ steps.memryx.outputs.sdk || steps.tracked.outputs.memryx_sdk }}
+          DRIVER_REF: ${{ steps.memryx.outputs.driver_ref || steps.tracked.outputs.driver_ref }}
+          DRIVER_REPO: ${{ steps.tracked.outputs.driver_repo }}
+          APT_CHANNEL: ${{ steps.tracked.outputs.apt_channel }}
         with:
           github-token: ${{ steps.app-token.outputs.token }}
           # A lost dispatch is planned again by the next run, a day later.

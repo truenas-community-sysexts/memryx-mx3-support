@@ -39,7 +39,8 @@ working. To recover:
 
 If no build for the new kernel exists yet, the daily `check-releases`
 workflow produces one once the new TrueNAS version is published; or trigger
-`build.yml` manually with the new `truenas_version`. If a build exists but is
+`build.yml` manually with the new `truenas_version` and the tracked
+`memryx_sdk` (both are required). If a build exists but is
 still waiting for its hardware test, see the next section.
 
 ## No approved build for your kernel yet

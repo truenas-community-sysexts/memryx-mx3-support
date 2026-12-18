@@ -55,7 +55,9 @@ do_check() {
     fi
 
     # 2. Kernel module loaded
-    if lsmod 2>/dev/null | awk '{print $1}' | grep -qx memx_cascade_plus_pcie; then
+    # awk reads all of its input: an early-exiting grep -q would SIGPIPE
+    # lsmod, and pipefail would turn a match into a failure.
+    if lsmod 2>/dev/null | awk '$1 == "memx_cascade_plus_pcie" {f = 1} END {exit !f}'; then
         record_pass "Kernel module memx_cascade_plus_pcie loaded"
     else
         record_fail "Kernel module memx_cascade_plus_pcie not loaded" \
@@ -104,7 +106,7 @@ do_check() {
     fi
 
     # 4. Sysext merged into /usr
-    if systemd-sysext list 2>/dev/null | awk '{print $1}' | grep -qx memryx; then
+    if systemd-sysext list 2>/dev/null | awk '$1 == "memryx" {f = 1} END {exit !f}'; then
         record_pass "Sysext merged into /usr"
     else
         record_warn "Sysext not currently merged" \
@@ -186,7 +188,7 @@ do_check() {
         if [ -z "$preinit_log" ]; then
             record_warn "No memryx-preinit entries this boot" \
                 "PREINIT may not be registered yet; reboot after install, or re-run install.sh"
-        elif printf '%s' "$preinit_log" | grep -q '^ERROR:'; then
+        elif grep -q '^ERROR:' <<< "$preinit_log"; then
             preinit_last=$(printf '%s' "$preinit_log" | grep '^ERROR:' | head -1)
             record_fail "PREINIT logged an error this boot: ${preinit_last}" \
                 "see full log: journalctl -b -t memryx-preinit"
@@ -260,7 +262,7 @@ do_update_firmware() {
     # direct PCIe access and needs the driver out of the way).
     echo "Stopping mxa-manager and unloading the driver..."
     systemctl stop mxa-manager 2>/dev/null || true
-    if lsmod 2>/dev/null | awk '{print $1}' | grep -qx memx_cascade_plus_pcie; then
+    if lsmod 2>/dev/null | awk '$1 == "memx_cascade_plus_pcie" {f = 1} END {exit !f}'; then
         rmmod memx_cascade_plus_pcie || {
             echo "ERROR: could not unload memx_cascade_plus_pcie (in use?). Stop any consumers (e.g. docker stop frigate) and retry." >&2
             return 1
@@ -1045,7 +1047,7 @@ RUNNING_KVER=$(uname -r)
 # would kill the script before the no-module-directory diagnostic prints.
 IMAGE_MODULE_DIRS=$(unsquashfs -l "${WORK_DIR}/memryx.raw" 'usr/lib/modules/*' 2>/dev/null \
     | sed -n 's|^squashfs-root/usr/lib/modules/\([^/]*\)/.*|\1|p' | sort -u) || true
-if ! printf '%s\n' "$IMAGE_MODULE_DIRS" | grep -qxF "$RUNNING_KVER"; then
+if ! grep -qxF "$RUNNING_KVER" <<< "$IMAGE_MODULE_DIRS"; then
     echo "ERROR: this memryx.raw was not built for the running kernel (${RUNNING_KVER})." >&2
     if [ -n "$IMAGE_MODULE_DIRS" ]; then
         echo "  Kernels in the image:" >&2
@@ -1091,7 +1093,7 @@ echo "Removing old memryx sysext symlink..."
 if_real rm -f /run/extensions/memryx.raw
 if [ "$DRY_RUN" != "1" ]; then
     UNMERGE_ERR=$(systemd-sysext unmerge 2>&1) || {
-        if printf '%s' "$UNMERGE_ERR" | grep -qi "no extensions"; then
+        if grep -qi "no extensions" <<< "$UNMERGE_ERR"; then
             true  # nothing was merged, harmless
         else
             echo "ERROR: systemd-sysext unmerge failed: ${UNMERGE_ERR}" >&2

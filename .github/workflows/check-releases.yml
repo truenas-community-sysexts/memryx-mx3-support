@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 6 * * *'  # Daily at 06:00 UTC
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Print the plan and the tracked-versions diff; commit and dispatch nothing'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -49,219 +54,16 @@ jobs:
         run: |
           set -o pipefail
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, sys
-          sys.path.insert(0, '.github/scripts')
-          from truenas_trains import train_key
+          import json
           with open('.github/tracked-versions.json') as f:
               s = json.load(f)
-          # The scale-build tag check below only sees codename trains.
-          scale = [t for t in s['truenas_trains'] if t.get('codename')]
-          print(f"truenas_version={scale[0]['version']}")
-          print(f"train={scale[0]['codename']}")
           print(f"preview_version={s['truenas_preview']['version']}")
-          print(f"preview_train={train_key(s['truenas_preview']['version'])}")
           print(f"preview_runner={s['truenas_preview']['runner']}")
           print(f"preview_channel_url={s['truenas_preview']['channel_url']}")
           print(f"memryx_sdk={s['memryx']['sdk']}")
           print(f"driver_ref={s['memryx']['driver_ref']}")
           print(f"driver_repo={s['memryx'].get('driver_repo', 'memryx/mx3_driver_pub')}")
           PY
-
-      # -----------------------------------------------------------------------
-      # TrueNAS check: pick the latest stable scale-build tag, resolve its
-      # train from the download.truenas.com listing, and gate on the matching
-      # ISO actually being published. Tags can land hours or days before the
-      # ISO; defer the bump rather than fail mid-build. (Identical to the
-      # sibling sysexts.)
-      # -----------------------------------------------------------------------
-      - name: Check for new TrueNAS release
-        id: truenas
-        env:
-          CURRENT_VERSION: ${{ steps.tracked.outputs.truenas_version }}
-          CURRENT_TRAIN: ${{ steps.tracked.outputs.train }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -o pipefail
-          echo "Currently tracked: ${CURRENT_VERSION} on train ${CURRENT_TRAIN}"
-
-          if ! TAGS_JSON=$(curl -fsSL "https://api.github.com/repos/truenas/scale-build/tags?per_page=100" \
-              -H "Authorization: Bearer ${GH_TOKEN}"); then
-            echo "::error title=TrueNAS check::failed to fetch scale-build tags"
-            exit 1
-          fi
-
-          LATEST_TAG=$(printf '%s' "$TAGS_JSON" | python3 -c "
-          import sys, json, re
-          tags = json.load(sys.stdin)
-          stable_re = re.compile(r'^TS-(\d+(?:\.\d+)+)$')
-          stable = [(m.group(1), t['name']) for t in tags
-                    if (m := stable_re.match(t['name']))]
-          if not stable:
-              sys.exit(0)
-          stable.sort(key=lambda v: [int(p) for p in v[0].split('.')])
-          print(stable[-1][1])
-          ")
-
-          if [ -z "$LATEST_TAG" ]; then
-            echo "::error title=TrueNAS check::no stable tags found in scale-build (parser likely broken)"
-            exit 1
-          fi
-
-          LATEST_VERSION="${LATEST_TAG#TS-}"
-          echo "Latest scale-build tag: ${LATEST_TAG} (version: ${LATEST_VERSION})"
-
-          if [ "$LATEST_VERSION" = "$CURRENT_VERSION" ]; then
-            echo "No new TrueNAS release"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          HIGHER=$(printf '%s\n%s\n' "$CURRENT_VERSION" "$LATEST_VERSION" | python3 -c "
-          import sys
-          versions = [line.strip() for line in sys.stdin if line.strip()]
-          versions.sort(key=lambda v: [int(p) for p in v.split('.')])
-          print(versions[-1])
-          ")
-          if [ "$HIGHER" != "$LATEST_VERSION" ]; then
-            echo "Latest tag ${LATEST_VERSION} is not higher than tracked ${CURRENT_VERSION} -- ignoring"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if ! LISTING=$(curl -fsSL "https://download.truenas.com/"); then
-            echo "::error title=TrueNAS check::failed to fetch download.truenas.com listing"
-            exit 1
-          fi
-
-          TRAIN_COUNT=$(printf '%s' "$LISTING" | python3 -c "
-          import sys, re
-          trains = sorted(set(re.findall(r'TrueNAS-SCALE-([A-Z][a-zA-Z]+)/', sys.stdin.read())))
-          print(len(trains))
-          ")
-          if [ "$TRAIN_COUNT" -lt 3 ]; then
-            echo "::error title=TrueNAS check::download.truenas.com listing has only ${TRAIN_COUNT} train references -- looks broken or rate-limited"
-            exit 1
-          fi
-
-          MATCHED_TRAINS=$(printf '%s' "$LISTING" | LATEST_VERSION="$LATEST_VERSION" python3 -c "
-          import sys, os, re
-          version = os.environ['LATEST_VERSION']
-          listing = sys.stdin.read()
-          pattern = re.compile(r'TrueNAS-SCALE-([A-Z][a-zA-Z]+)/' + re.escape(version) + r'/')
-          for t in sorted(set(pattern.findall(listing))):
-              print(t)
-          ")
-
-          NUM_MATCHES=$(printf '%s' "$MATCHED_TRAINS" | python3 -c "
-          import sys
-          print(sum(1 for line in sys.stdin if line.strip()))
-          ")
-
-          if [ "$NUM_MATCHES" -eq 0 ]; then
-            echo "Tag ${LATEST_VERSION} found in scale-build, but not yet listed on download.truenas.com under any train. Will retry on next scheduled run."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "$NUM_MATCHES" -gt 1 ]; then
-            echo "::error title=TrueNAS check::version ${LATEST_VERSION} appears under multiple trains -- refusing to guess"
-            echo "Matched trains:" >&2
-            printf '%s' "$MATCHED_TRAINS" | sed 's/^/  /' >&2
-            exit 1
-          fi
-
-          NEW_TRAIN=$(printf '%s' "$MATCHED_TRAINS" | python3 -c "
-          import sys
-          for line in sys.stdin:
-              s = line.strip()
-              if s:
-                  print(s)
-                  break
-          ")
-          echo "Resolved train for ${LATEST_VERSION}: ${NEW_TRAIN}"
-
-          ISO_URL="https://download.truenas.com/TrueNAS-SCALE-${NEW_TRAIN}/${LATEST_VERSION}/TrueNAS-SCALE-${LATEST_VERSION}.iso"
-          if ! curl -fsI "$ISO_URL" >/dev/null 2>&1; then
-            echo "ISO not yet published at ${ISO_URL}. Will retry on next scheduled run."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "$NEW_TRAIN" != "$CURRENT_TRAIN" ]; then
-            echo "::notice title=TrueNAS train rollover::train moved from ${CURRENT_TRAIN} to ${NEW_TRAIN} (version ${LATEST_VERSION})"
-          fi
-
-          echo "New TrueNAS release detected, train resolved, ISO is published."
-          {
-            echo "changed=true"
-            echo "version=${LATEST_VERSION}"
-            echo "train=${NEW_TRAIN}"
-          } >> "$GITHUB_OUTPUT"
-
-      # -----------------------------------------------------------------------
-      # Kernel coverage gate: the sysext binds to the kernel, not the TrueNAS
-      # version string, and point releases usually reuse the previous kernel.
-      # Resolve the new version's kernel from its rootfs.mtree manifest (small
-      # text fetch, no ISO); if a release for (kernel, current SDK) already
-      # exists, no build is needed; only one APPROVED for the new version's
-      # train (promoted, and signed off for that train or grandfathered) lets
-      # the tracked version advance (see check-kernel-coverage.py). Coverage
-      # only counts once the Latest release is kernel-keyed: the one-line
-      # installer runs Latest's install.sh, and a pre-migration one matches
-      # exact versions only. An unresolvable kernel or Latest falls through to
-      # "build", the safe default.
-      # -----------------------------------------------------------------------
-      - name: Resolve kernel and check coverage
-        id: kernel
-        if: steps.truenas.outputs.changed == 'true'
-        env:
-          NEW_VERSION: ${{ steps.truenas.outputs.version }}
-          NEW_TRAIN: ${{ steps.truenas.outputs.train }}
-          CURRENT_DRIVER: ${{ steps.tracked.outputs.memryx_sdk }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -o pipefail
-          MTREE_URL="https://download.truenas.com/TrueNAS-SCALE-${NEW_TRAIN}/${NEW_VERSION}/rootfs.mtree"
-          NEW_KERNEL=$(curl -fsSL "$MTREE_URL" 2>/dev/null \
-            | grep -oE 'usr/lib/modules/[0-9][^/ ]*production[^/ ]*' \
-            | head -1 | sed 's#usr/lib/modules/##') || true
-
-          if [ -z "$NEW_KERNEL" ]; then
-            echo "Kernel for ${NEW_VERSION} not resolvable (no rootfs.mtree yet); building."
-            echo "covered=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "Kernel for ${NEW_VERSION}: ${NEW_KERNEL}"
-          export NEW_KERNEL
-
-          # Rollout guard input. A failed lookup leaves LATEST_TAG empty,
-          # which the coverage script treats as not kernel-keyed (build).
-          LATEST_TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '.tag_name' 2>/dev/null) || LATEST_TAG=""
-          echo "Latest release: ${LATEST_TAG:-(lookup failed)}"
-          export LATEST_TAG
-
-          # A transient API or parse failure must not fail the daily check:
-          # the safe default is covered=false (build it).
-          COVERAGE=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            | python3 .github/scripts/check-kernel-coverage.py) || COVERAGE=""
-
-          case "$COVERAGE" in
-            promoted\ *)
-              COVERING_TAG="${COVERAGE#promoted }"
-              echo "::notice title=build skipped::${NEW_VERSION} ships kernel ${NEW_KERNEL}, already covered by release ${COVERING_TAG}, approved for this train; the installer serves this version by kernel match. Tracked versions still update."
-              echo "covered=true" >> "$GITHUB_OUTPUT"
-              ;;
-            pending\ *)
-              COVERING_TAG="${COVERAGE#pending }"
-              echo "::notice title=build skipped::${NEW_VERSION} ships kernel ${NEW_KERNEL}; build ${COVERING_TAG} is awaiting its hardware-test sign-off for this train. No duplicate build is dispatched, and the tracked version does not advance until that release is approved."
-              echo "covered=true" >> "$GITHUB_OUTPUT"
-              echo "covered_pending=true" >> "$GITHUB_OUTPUT"
-              ;;
-            *)
-              echo "No release the one-line installer can serve covers kernel ${NEW_KERNEL} with MemryX SDK ${CURRENT_DRIVER}; will build."
-              echo "covered=false" >> "$GITHUB_OUTPUT"
-              ;;
-          esac
 
       # -----------------------------------------------------------------------
       # TrueNAS preview (beta/RC) check: previews are not published to
@@ -436,49 +238,86 @@ jobs:
             echo "driver_ref=${NEW_REF}"
           } >> "$GITHUB_OUTPUT"
 
-      # -----------------------------------------------------------------------
-      # If a stable build is due, resolve the runner. When only MemryX changed
-      # (or the new version's kernel awaits a pending build), the TrueNAS
-      # version is unchanged so we use the current tracked values.
-      # -----------------------------------------------------------------------
-      - name: Resolve build runner
-        id: runner
-        if: >-
-          (steps.truenas.outputs.changed == 'true' && steps.kernel.outputs.covered != 'true') ||
-          steps.memryx.outputs.changed == 'true'
-        env:
-          # Same composite as TRUENAS_CHANGED: under covered_pending the
-          # dispatch builds the tracked version, so resolve its runner.
-          TRUENAS_EFFECTIVE: ${{ steps.truenas.outputs.changed == 'true' && steps.kernel.outputs.covered_pending != 'true' }}
-        run: |
-          if [ "$TRUENAS_EFFECTIVE" = "true" ]; then
-            VERSION="${{ steps.truenas.outputs.version }}"
-          else
-            VERSION="${{ steps.tracked.outputs.truenas_version }}"
-          fi
-          # The runner pinned for the version's train in tracked-versions.json
-          # (truenas_trains.py fails loud when no tracked train holds it).
-          RESOLVED=$(python3 .github/scripts/truenas_trains.py resolve "$VERSION")
-          sed -n 's/^runner=/runner=/p' <<< "$RESOLVED" >> "$GITHUB_OUTPUT"
 
       # -----------------------------------------------------------------------
-      # Single commit covering whichever fields moved. The state file is
-      # rewritten in place; build.yml reads it at runtime so no workflow file
-      # changes are needed. covered_pending holds the stable version back (see
-      # the coverage step); the composite TRUENAS_CHANGED keeps the write, the
-      # message and the condition agreed.
+      # Stable builds, every supported train at once (plan-stable-builds.py
+      # has the rules). The plan is recomputed from releases and listings
+      # each run, so nothing is lost when a dispatch fails or a release is
+      # deleted: the next run plans it again. It runs after the MemryX check
+      # so an SDK bump plans every kernel for the new SDK. It rewrites
+      # tracked-versions.json in place when a train moved; the write step
+      # below commits that.
+      # -----------------------------------------------------------------------
+      - name: Plan stable builds
+        id: plan
+        env:
+          # Read-only API calls; the default token's quota is plenty.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRIVER: ${{ steps.memryx.outputs.sdk || steps.tracked.outputs.memryx_sdk }}
+        run: |
+          set -o pipefail
+          # Builds already queued or running (build.yml's run-name), so a
+          # build still in flight is not dispatched twice.
+          INFLIGHT="${RUNNER_TEMP}/inflight.txt"
+          : > "$INFLIGHT"
+          for status in queued in_progress waiting pending requested; do
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?status=${status}&per_page=100" \
+              --jq '.workflow_runs[].display_title' >> "$INFLIGHT" \
+              || echo "::warning title=in-flight builds::could not list ${status} build runs"
+          done
+          # Builds that failed in the last 7 days are not retried until then,
+          # so a broken build does not take a dispatch slot every day.
+          FAILED="${RUNNER_TEMP}/failed.txt"
+          SINCE=$(date -u -d '7 days ago' +%Y-%m-%d)
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/runs?status=failure&created=>=${SINCE}&per_page=100" \
+            --jq '.workflow_runs[].display_title' > "$FAILED" \
+            || echo "::warning title=failed builds::could not list failed build runs"
+
+          # A failed listing must stop the run: an empty one reads as "no
+          # kernel has a build".
+          RELEASES="${RUNNER_TEMP}/releases.json"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" > "$RELEASES"
+
+          python3 .github/scripts/plan-stable-builds.py \
+            --tracked .github/tracked-versions.json \
+            --kernel-map .github/kernel-map.json \
+            --tag-prefix memryx --driver "$DRIVER" \
+            --inflight "$INFLIGHT" --failed "$FAILED" \
+            < "$RELEASES" >> "$GITHUB_OUTPUT"
+
+      - name: Dry run report
+        if: ${{ inputs.dry_run }}
+        env:
+          BUILDS: ${{ steps.plan.outputs.builds }}
+          SUMMARY: ${{ steps.plan.outputs.summary }}
+          PREVIEW_CHANGED: ${{ steps.preview.outputs.changed }}
+          NEW_PREVIEW_VERSION: ${{ steps.preview.outputs.version }}
+          MEMRYX_CHANGED: ${{ steps.memryx.outputs.changed }}
+          NEW_SDK: ${{ steps.memryx.outputs.sdk }}
+          NEW_DRIVER_REF: ${{ steps.memryx.outputs.driver_ref }}
+        run: |
+          echo "Dry run: nothing is committed or dispatched."
+          echo "Stable builds planned: ${BUILDS}"
+          echo "Trains moved: ${SUMMARY:-none}"
+          echo "Preview moved: ${PREVIEW_CHANGED:-false} ${NEW_PREVIEW_VERSION}"
+          echo "MemryX SDK moved: ${MEMRYX_CHANGED:-false} ${NEW_SDK} ${NEW_DRIVER_REF}"
+          git diff -- .github/tracked-versions.json
+
+      # -----------------------------------------------------------------------
+      # Single commit covering whichever fields actually moved. The state
+      # file is rewritten in place; build.yml reads it at runtime so no
+      # workflow file changes are needed. Commit message reflects the
+      # combination so `git log` is self-explanatory.
       # -----------------------------------------------------------------------
       - name: Update tracked-versions
         id: write
         if: >-
-          (steps.truenas.outputs.changed == 'true' && steps.kernel.outputs.covered_pending != 'true') ||
+          !inputs.dry_run && (
+          steps.plan.outputs.trains_changed == 'true' ||
           steps.preview.outputs.changed == 'true' ||
-          steps.memryx.outputs.changed == 'true'
+          steps.memryx.outputs.changed == 'true')
         env:
-          TRUENAS_CHANGED: ${{ steps.truenas.outputs.changed == 'true' && steps.kernel.outputs.covered_pending != 'true' }}
-          NEW_TRUENAS_VERSION: ${{ steps.truenas.outputs.version }}
-          NEW_TRAIN: ${{ steps.truenas.outputs.train }}
-          CURRENT_TRAIN: ${{ steps.tracked.outputs.train }}
+          TRAINS_SUMMARY: ${{ steps.plan.outputs.summary }}
           PREVIEW_CHANGED: ${{ steps.preview.outputs.changed }}
           NEW_PREVIEW_VERSION: ${{ steps.preview.outputs.version }}
           NEW_PREVIEW_CHANNEL_URL: ${{ steps.preview.outputs.channel_url }}
@@ -489,16 +328,9 @@ jobs:
           set -euo pipefail
 
           python3 - <<'PY'
-          import json, os, sys
-          sys.path.insert(0, '.github/scripts')
-          from truenas_trains import entry_for_version
+          import json, os
           with open('.github/tracked-versions.json') as f:
               s = json.load(f)
-          if os.environ.get('TRUENAS_CHANGED') == 'true':
-              entry = entry_for_version(s, os.environ['NEW_TRUENAS_VERSION'])
-              if entry is None:
-                  sys.exit(f"::error title=tracked-versions::no tracked train holds {os.environ['NEW_TRUENAS_VERSION']}")
-              entry['version'] = os.environ['NEW_TRUENAS_VERSION']
           if os.environ.get('PREVIEW_CHANGED') == 'true':
               s['truenas_preview']['version'] = os.environ['NEW_PREVIEW_VERSION']
               s['truenas_preview']['channel_url'] = os.environ['NEW_PREVIEW_CHANNEL_URL']
@@ -510,21 +342,19 @@ jobs:
               f.write('\n')
           PY
 
+          # Compose a commit message that names whatever moved.
           PARTS=()
-          if [ "$TRUENAS_CHANGED" = "true" ]; then
-            if [ "$NEW_TRAIN" != "$CURRENT_TRAIN" ]; then
-              PARTS+=("TrueNAS version to ${NEW_TRUENAS_VERSION} (train: ${NEW_TRAIN})")
-            else
-              PARTS+=("TrueNAS version to ${NEW_TRUENAS_VERSION}")
-            fi
+          if [ -n "$TRAINS_SUMMARY" ]; then
+            PARTS+=("$TRAINS_SUMMARY")
           fi
           if [ "$PREVIEW_CHANGED" = "true" ]; then
-            PARTS+=("TrueNAS preview to ${NEW_PREVIEW_VERSION}")
+            PARTS+=("TrueNAS preview ${NEW_PREVIEW_VERSION}")
           fi
           if [ "$MEMRYX_CHANGED" = "true" ]; then
-            PARTS+=("MemryX SDK to ${NEW_SDK} (driver ${NEW_DRIVER_REF})")
+            PARTS+=("MemryX SDK ${NEW_SDK} (driver ${NEW_DRIVER_REF})")
           fi
-          MSG="Update tracked $(IFS=', '; echo "${PARTS[*]}")"
+          JOINED=$(printf '%s, ' "${PARTS[@]}")
+          MSG="Update tracked versions: ${JOINED%, }"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -533,6 +363,8 @@ jobs:
             echo "ERROR: Failed to commit tracked-versions update"
             exit 1
           }
+          # Retry once on push failure: if main moved (e.g. Dependabot merge)
+          # between checkout and now, rebase on top and try again.
           if ! git push; then
             echo "Push failed, attempting rebase and retry..."
             git pull --rebase || {
@@ -545,18 +377,15 @@ jobs:
             }
           fi
 
-          # Output final values (post-write) for the dispatch steps. The preview
-          # ISO URL is derived from channel_url + version so the dispatch can
-          # hand build.yml a ready-to-use iso_url override.
+          # Dispatch values (post-write). The preview ISO URL is derived from
+          # channel_url + version so the dispatch can hand build.yml a
+          # ready-to-use iso_url override.
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, sys
           sys.path.insert(0, '.github/scripts')
           from truenas_trains import train_key
           with open('.github/tracked-versions.json') as f:
               s = json.load(f)
-          scale = [t for t in s['truenas_trains'] if t.get('codename')]
-          print(f"truenas_version={scale[0]['version']}")
-          print(f"train={scale[0]['codename']}")
           print(f"memryx_sdk={s['memryx']['sdk']}")
           print(f"driver_ref={s['memryx']['driver_ref']}")
           print(f"driver_repo={s['memryx'].get('driver_repo', 'memryx/mx3_driver_pub')}")
@@ -567,51 +396,48 @@ jobs:
           print(f"preview_train={train_key(ver)}")
           print(f"preview_runner={pv['runner']}")
           print(f"preview_iso_url={pv['channel_url']}{ver}/TrueNAS-{ver}.iso")
+          # Once its major ships and is tracked as a stable train, the
+          # preview is a leftover RC that nobody runs any more.
+          stable = {train_key(t['version']) for t in s['truenas_trains']}
+          print(f"preview_active={'false' if train_key(ver) in stable else 'true'}")
           PY
 
       # -----------------------------------------------------------------------
-      # Dispatch build.yml. Two independent targets share the current driver:
-      #   - stable: built when TrueNAS stable moved to a kernel no approved
-      #     or pending release covers, or the MemryX SDK moved.
-      #   - preview: built when the TrueNAS beta or the SDK moved.
-      # So an SDK bump produces BOTH a stable and a preview (beta/RC) build
-      # ("each release has both"); a TrueNAS-only bump on one channel builds
-      # only that channel. build.yml publishes every build as a prerelease
-      # with no verified-train marker, so no installer serves it until its
-      # hardware test signs it off. A signed-off build becomes a full release
-      # approved for its own train only; preview builds carry the
-      # preview-hardware-test label and never install on a stable box.
+      # The SDK values the stable dispatch sends: the tracked ones, or the
+      # ones the write step just committed.
       # -----------------------------------------------------------------------
-      - name: Trigger stable build
-        if: >-
-          (steps.truenas.outputs.changed == 'true' && steps.kernel.outputs.covered != 'true') ||
-          steps.memryx.outputs.changed == 'true'
-        uses: actions/github-script@v9
-        with:
-          github-token: ${{ steps.app-token.outputs.token }}
-          # The tracked-versions bump is already pushed, so a dispatch lost to a
-          # transient GitHub error is never retried by a later run. Retry 5xx.
-          retries: 4
-          script: |
-            await github.rest.actions.createWorkflowDispatch({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              workflow_id: 'build.yml',
-              ref: 'main',
-              inputs: {
-                truenas_version: '${{ steps.write.outputs.truenas_version }}',
-                memryx_sdk:      '${{ steps.write.outputs.memryx_sdk }}',
-                driver_ref:      '${{ steps.write.outputs.driver_ref }}',
-                driver_repo:     '${{ steps.write.outputs.driver_repo }}',
-                apt_channel:     '${{ steps.write.outputs.apt_channel }}',
-                train_name:      '${{ steps.write.outputs.train }}',
-                runner:          '${{ steps.runner.outputs.runner }}'
-              }
-            });
-            console.log('Dispatched stable build.yml: TrueNAS ${{ steps.write.outputs.truenas_version }} (${{ steps.write.outputs.train }}), MemryX SDK ${{ steps.write.outputs.memryx_sdk }} (driver ${{ steps.write.outputs.driver_ref }}), runner ${{ steps.runner.outputs.runner }}');
+      - name: Read MemryX build inputs
+        id: sdk
+        if: ${{ !inputs.dry_run && steps.plan.outputs.builds != '' && steps.plan.outputs.builds != '[]' }}
+        run: |
+          set -o pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          with open('.github/tracked-versions.json') as f:
+              m = json.load(f)['memryx']
+          print(f"memryx_sdk={m['sdk']}")
+          print(f"driver_ref={m['driver_ref']}")
+          print(f"driver_repo={m.get('driver_repo', 'memryx/mx3_driver_pub')}")
+          print(f"apt_channel={m.get('apt_channel', 'stable')}")
+          PY
 
+      # -----------------------------------------------------------------------
+      # Dispatch build.yml:
+      #   - stable: every build the plan step listed, each with its train's
+      #     ISO URL and runner.
+      #   - preview: when the TrueNAS beta or the SDK moved, while the
+      #     preview's major is not yet a tracked stable train.
+      # build.yml publishes every build as a prerelease with no
+      # verified-train marker, so no installer serves it until its hardware
+      # test signs it off. A signed-off build becomes a full release for its
+      # own train only; preview builds carry the preview-hardware-test label
+      # and never install on a stable box.
+      # The preview goes first: its bump is already pushed, so a later run
+      # would not dispatch it again, while a lost stable dispatch is planned
+      # again by the next run.
+      # -----------------------------------------------------------------------
       - name: Trigger preview build
-        if: steps.preview.outputs.changed == 'true' || steps.memryx.outputs.changed == 'true'
+        if: ${{ !inputs.dry_run && steps.write.outputs.preview_active == 'true' && (steps.preview.outputs.changed == 'true' || steps.memryx.outputs.changed == 'true') }}
         uses: actions/github-script@v9
         with:
           github-token: ${{ steps.app-token.outputs.token }}
@@ -636,3 +462,39 @@ jobs:
               }
             });
             console.log('Dispatched preview build.yml: TrueNAS ${{ steps.write.outputs.preview_version }} (${{ steps.write.outputs.preview_train }}), MemryX SDK ${{ steps.write.outputs.memryx_sdk }} (driver ${{ steps.write.outputs.driver_ref }}), runner ${{ steps.write.outputs.preview_runner }}, iso_url ${{ steps.write.outputs.preview_iso_url }}');
+
+      - name: Trigger stable build
+        if: ${{ !inputs.dry_run && steps.plan.outputs.builds != '' && steps.plan.outputs.builds != '[]' }}
+        uses: actions/github-script@v9
+        env:
+          BUILDS: ${{ steps.plan.outputs.builds }}
+          MEMRYX_SDK: ${{ steps.sdk.outputs.memryx_sdk }}
+          DRIVER_REF: ${{ steps.sdk.outputs.driver_ref }}
+          DRIVER_REPO: ${{ steps.sdk.outputs.driver_repo }}
+          APT_CHANNEL: ${{ steps.sdk.outputs.apt_channel }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          # A lost dispatch is planned again by the next run, a day later.
+          # Retry 5xx so a transient GitHub error does not cost that day.
+          retries: 4
+          script: |
+            const env = process.env;
+            for (const b of JSON.parse(env.BUILDS)) {
+              await github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: 'build.yml',
+                ref: 'main',
+                inputs: {
+                  truenas_version: b.truenas_version,
+                  memryx_sdk:      env.MEMRYX_SDK,
+                  driver_ref:      env.DRIVER_REF,
+                  driver_repo:     env.DRIVER_REPO,
+                  apt_channel:     env.APT_CHANNEL,
+                  train_name:      b.train_name,
+                  runner:          b.runner,
+                  iso_url:         b.iso_url
+                }
+              });
+              console.log(`Dispatched stable build.yml: TrueNAS ${b.truenas_version} (${b.train_name}), MemryX SDK ${env.MEMRYX_SDK} (driver ${env.DRIVER_REF}), runner ${b.runner}`);
+            }

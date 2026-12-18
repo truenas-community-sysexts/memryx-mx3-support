@@ -2,19 +2,17 @@ name: Build MemryX Sysext
 
 # check-releases.yml reads this title to see which builds are already queued
 # or running, so it never dispatches the same build twice.
-run-name: Build ${{ inputs.truenas_version || 'tracked' }} driver ${{ inputs.memryx_sdk || 'tracked' }}
+run-name: Build ${{ inputs.truenas_version }} driver ${{ inputs.memryx_sdk }}
 
 on:
   workflow_dispatch:
     inputs:
       truenas_version:
-        description: 'TrueNAS version (leave blank for the newest tracked train)'
-        required: false
-        default: ''
+        description: 'TrueNAS version, e.g. 27.0.1 or 25.10.9'
+        required: true
       memryx_sdk:
-        description: 'MemryX SDK major.minor for the userspace debs (e.g. 2.1; blank = latest tracked)'
-        required: false
-        default: ''
+        description: 'MemryX SDK major.minor for the userspace debs, e.g. 2.1'
+        required: true
       driver_ref:
         description: 'mx3_driver_pub git ref to build the kernel module from (blank = latest tracked)'
         required: false
@@ -81,8 +79,11 @@ permissions:
   contents: write
   issues: write
 
+# One group per build target: the daily check dispatches several targets
+# back to back, and a shared group keeps only one pending run, cancelling
+# the others. A second dispatch of the same target still waits its turn.
 concurrency:
-  group: build-release
+  group: build-release-${{ inputs.truenas_version }}-${{ inputs.memryx_sdk }}
   cancel-in-progress: false
 
 defaults:
@@ -131,20 +132,25 @@ jobs:
           import json
           with open('.github/tracked-versions.json') as f:
               d = json.load(f)
-          print(d['memryx']['sdk'])
           print(d['memryx']['driver_ref'])
           print(d['memryx'].get('firmware_ref', d['memryx']['driver_ref']))
           print(d['memryx'].get('driver_repo', 'memryx/mx3_driver_pub'))
           print(d['memryx'].get('apt_channel', 'stable'))
           ")
-          TRACKED_SDK=$(sed -n '1p' <<< "$TRACKED")
-          TRACKED_REF=$(sed -n '2p' <<< "$TRACKED")
-          TRACKED_FW_REF=$(sed -n '3p' <<< "$TRACKED")
-          TRACKED_REPO=$(sed -n '4p' <<< "$TRACKED")
-          TRACKED_CHANNEL=$(sed -n '5p' <<< "$TRACKED")
+          TRACKED_REF=$(sed -n '1p' <<< "$TRACKED")
+          TRACKED_FW_REF=$(sed -n '2p' <<< "$TRACKED")
+          TRACKED_REPO=$(sed -n '3p' <<< "$TRACKED")
+          TRACKED_CHANNEL=$(sed -n '4p' <<< "$TRACKED")
 
-          VERSION="${INPUT_TRUENAS_VERSION:-$(python3 "$TRAINS" newest)}"
-          SDK="${INPUT_MEMRYX_SDK:-$TRACKED_SDK}"
+          VERSION="$INPUT_TRUENAS_VERSION"
+          SDK="$INPUT_MEMRYX_SDK"
+          # The run title and concurrency group name the target, so both
+          # inputs must be filled in. The refs and channel are not part of
+          # the title.
+          if [ -z "$VERSION" ] || [ -z "$SDK" ]; then
+            echo "::error title=resolve::truenas_version and memryx_sdk are required."
+            exit 1
+          fi
           REF="${INPUT_DRIVER_REF:-$TRACKED_REF}"
           FW_REF="${INPUT_FIRMWARE_REF:-$TRACKED_FW_REF}"
           REPO="${INPUT_DRIVER_REPO:-$TRACKED_REPO}"

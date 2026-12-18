@@ -43,17 +43,25 @@ The DKMS module *source* shipped inside `memx-drivers` is ignored — we build t
 
 ## Version tracking ([`check-releases.yml`](../.github/workflows/check-releases.yml))
 
-Daily cron + manual dispatch. Three independent checks; any firing triggers build
-dispatches. Every build publishes as a prerelease and installs nowhere until a
-hardware test on its train signs it off. A **MemryX SDK bump builds
-both** the stable (25.x) and preview (26-beta) targets so each driver release ships
-both; a TrueNAS-only bump on one channel builds just that channel.
+Daily cron + manual dispatch (with a **dry_run** input that prints the plan and
+the `tracked-versions.json` change without committing or dispatching
+anything). Every build publishes as a prerelease and installs nowhere until a
+hardware test on its train signs it off. A **MemryX SDK bump rebuilds every
+supported kernel**, paced by the 4-builds-a-run cap, and builds the preview
+target too while the preview's major is still in beta or RC; a TrueNAS-only
+bump on one channel builds just that channel.
 
-- **TrueNAS stable half**: identical to the sibling sysexts — newest stable
-  `scale-build` tag, train resolved from `download.truenas.com`, gated on the ISO
-  being published. Bumps that train's `version` in `truenas_trains`. A new version
-  whose kernel an existing build already covers is not rebuilt (see
-  [Kernel-keyed builds](#kernel-keyed-builds)).
+- **TrueNAS stable trains**: `truenas_trains` lists every supported train.
+  [`plan-stable-builds.py`](../.github/scripts/plan-stable-builds.py) reads
+  `download.truenas.com` directly, in both of its layouts:
+  `TrueNAS-SCALE-<codename>/<version>/` up to 25.10, `TrueNAS-<major>/<version>/`
+  from 27 on (TrueNAS dropped codenames with 27). For every supported train it
+  resolves each downloadable version's kernel, plans a build of the newest
+  version shipping each kernel that has no build of the current SDK for that
+  train (once its ISO and `.sha256` are up), and moves the train's tracked
+  `version`. A new major becomes a new train automatically, and the previous
+  newest train is supported for two more years (`supported_until`). See
+  [Kernel-keyed builds](#kernel-keyed-builds).
 - **TrueNAS preview half**: tracks the latest TrueNAS beta or RC
   (`truenas_preview.version`, e.g. `27.0.0-RC.1`; TrueNAS 26 was renamed 27 at its
   first RC). Previews are not in `scale-build` tags and ship no GITMANIFEST. They
@@ -142,30 +150,19 @@ A sysext's kernel module binds to the exact kernel string (vermagic must
 equal `uname -r`), and TrueNAS point releases usually reuse the previous
 release's kernel. The pipeline is keyed accordingly:
 
-- `check-releases.yml` resolves a new stable version's kernel from its
-  `rootfs.mtree` manifest. If a release for that kernel (with the current
-  MemryX SDK) already exists and is served on the new version's train (a full
-  release with that train's `verified-train` marker, or a grandfathered one),
-  no build is dispatched; `tracked-versions.json` still updates and the
-  installer serves the new version by kernel match. If the only coverage is a
-  build still awaiting its hardware test on that train, no duplicate build is
-  dispatched either, but the tracked version holds until that build is
-  approved (so the kernel keeps a rebuild path if a failed build is deleted).
-  Preview (BETA/RC) builds and builds from another train never count as
-  coverage ([`check-kernel-coverage.py`](../.github/scripts/check-kernel-coverage.py)).
-- Coverage only counts while the Latest release is kernel-keyed (its tag
-  starts with `k`). The older one-liner runs the `install.sh` attached to
-  Latest, and until the first k-tagged build is promoted that is the
-  pre-migration installer, which matches exact TrueNAS versions only; a
-  skipped build would leave the new version with nothing it can serve. So
-  until then, and whenever the Latest lookup fails, every new stable version
-  builds as before. (`get.sh` does not depend on Latest: it runs the approved
-  release's own installer on that release's image.)
+- `check-releases.yml` resolves each stable version's kernel from
+  `kernel-map.json`, else its `rootfs.mtree` manifest. A version whose kernel
+  already has a build of the current MemryX SDK for its train (approved,
+  awaiting its hardware test, a kept draft, or queued or running) needs
+  nothing, and the installer serves it by kernel match. The plan is recomputed
+  from the releases every run, so deleting a failed build forces a rebuild.
+  Preview (BETA/RC) builds and builds from another train never count
+  ([`plan-stable-builds.py`](../.github/scripts/plan-stable-builds.py)).
 - A new kernel, an SDK bump, or an unresolvable kernel always builds.
 - `install.sh` (and `get.sh`, `uninstall.sh` and `restore.sh`, which carry the
   same selection code) matches `uname -r` against a release's `Target kernel`
   row, falling back to the short kernel in a k-tag when a body lost its row
-  (the coverage gate's rule), and only from the box's own train: the
+  (the build planner's rule), and only from the box's own train: the
   userspace (`libmemx`, `mx_accl`, `mxa_manager`) is staged on a runner
   matched to that train's base system. It then checks the image's own
   `usr/lib/modules/<kernel>` before installing. The `memryx.kver` asset

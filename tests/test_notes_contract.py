@@ -3,7 +3,7 @@ build.yml actually renders.
 
 The header "... for TrueNAS SCALE <version> (<train>)" drives install.sh's
 train guard, scripts-only fallback and stable-channel preview lock,
-check-kernel-coverage.py's train scope and preview exclusion, promote.yml's
+plan-stable-builds.py's train scope and preview exclusion, promote.yml's
 train and body-based preview check, and gen-supported-versions.py's
 version/train keys. k-tags carry no TrueNAS version, so for new releases the
 header is the only place those checks can read one, and a header parse that
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from release_fixtures import marker, release
 from test_gen_supported_versions import gsv
-from test_kernel_coverage import run_coverage
+from test_plan_stable_builds import run_coverage
 from test_promote import helpers_snippet
 from test_release_selection import run_selection
 
@@ -115,7 +115,7 @@ class Coverage(unittest.TestCase):
     def test_same_train_release_covers(self):
         rel = rendered_release("k6.12.99-memryx2.1-r1", "25.10.9", "Goldeye", K99)
         self.assertEqual(run_coverage([rel], kver=K99, version="25.10.10"),
-                         "promoted k6.12.99-memryx2.1-r1")
+                         "k6.12.99-memryx2.1-r1")
 
     def test_train_scope_reads_the_header(self):
         rel = rendered_release("k6.12.99-memryx2.1-r1", "25.04.9", "Fangtooth", K99)
@@ -209,7 +209,7 @@ class SignOffChain(unittest.TestCase):
         self.assertEqual(p.stdout, "k6.12.105-memryx2.1-r50", p.stderr)
         # The coverage gate agrees for the next version on that kernel.
         self.assertEqual(run_coverage(rels, kver=k, version="25.10.8"),
-                         "promoted k6.12.105-memryx2.1-r50")
+                         "k6.12.105-memryx2.1-r50")
 
     def test_stable_sign_off_with_a_numeric_train_label_approves_27(self):
         # TrueNAS dropped codenames from 27 on: the header reads "(27)".

@@ -162,7 +162,7 @@ class KernelMatch(unittest.TestCase):
         self.assertEqual(p.stdout, "v26.0.0-BETA.2-memryx2.1-r9")
 
     def test_ktag_matches_when_body_row_is_lost(self):
-        # check-releases' coverage gate counts a k-tag as covering its kernel
+        # check-releases' build planner counts a k-tag as covering its kernel
         # even when the body lost the Target kernel row; the installer must
         # agree, or the gate skips builds for a kernel the installer then
         # refuses to serve.
@@ -720,6 +720,12 @@ class TrainKey(unittest.TestCase):
         exec(src, ns)
         for version, want in self.CASES.items():
             self.assertEqual(ns["train_key"](version) or None, want, version)
+
+    def test_table_train_key_follows_the_same_rule(self):
+        # truenas_trains.py's copy: test_plan_stable_builds.TrainScope.
+        from test_gen_supported_versions import gsv
+        for version, want in self.CASES.items():
+            self.assertEqual(gsv.train_key(version), want or "", version)
 
     def test_tracked_versions_have_a_train(self):
         # check-releases moves these versions, so pin the rule, not the keys:

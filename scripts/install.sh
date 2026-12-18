@@ -61,7 +61,7 @@ do_check() {
         record_pass "Kernel module memx_cascade_plus_pcie loaded"
     else
         record_fail "Kernel module memx_cascade_plus_pcie not loaded" \
-            "re-run install.sh or manually insmod /usr/lib/modules/\$(uname -r)/extra/memx_cascade_plus_pcie.ko"
+            "reinstall with $(get_sh), or manually insmod /usr/lib/modules/\$(uname -r)/extra/memx_cascade_plus_pcie.ko"
     fi
 
     # 2b. mxa-manager daemon active and its runtime socket dir present.
@@ -91,7 +91,7 @@ do_check() {
         if systemd-detect-virt -q --vm 2>/dev/null; then
             hint_lines+=("    → firmware (anti-rollback cnt >= 6) must be flashed on the BARE-METAL host, not this VM")
         else
-            hint_lines+=("    → if a detector reports 'accelerator has <garbage> chips', run: curl -fsSL ${GET_SH_URL} | sudo bash -s -- --update-firmware")
+            hint_lines+=("    → if a detector reports 'accelerator has <garbage> chips', run: $(get_sh --update-firmware)")
         fi
     fi
 
@@ -102,7 +102,7 @@ do_check() {
         record_pass "Activation symlink /run/extensions/memryx.raw resolves to an image"
     else
         record_warn "Activation symlink /run/extensions/memryx.raw missing or dangling" \
-            "the PREINIT script recreates it on boot; reboot or re-run install.sh"
+            "the PREINIT script recreates it on boot; reboot, or reinstall with $(get_sh)"
     fi
 
     # 4. Sysext merged into /usr
@@ -120,21 +120,21 @@ do_check() {
         record_pass "Persistent config at ${persist_dir}"
     else
         record_fail "No persistent config resolved" \
-            "re-run install.sh with --pool=NAME or --persist-path=PATH"
+            "reinstall with $(get_sh --pool=NAME) (or --persist-path=PATH)"
     fi
 
     # 6. Backup memryx.raw on persistent pool
     if [ -n "$persist_dir" ] && [ -f "${persist_dir}/memryx.raw" ]; then
         record_pass "Backup ${persist_dir}/memryx.raw present"
     elif [ -n "$persist_dir" ]; then
-        record_fail "Backup memryx.raw missing in ${persist_dir}" "re-run install.sh"
+        record_fail "Backup memryx.raw missing in ${persist_dir}" "reinstall with $(get_sh)"
     fi
 
     # 7. PREINIT script on disk
     if [ -n "$persist_dir" ] && [ -x "${persist_dir}/memryx-preinit.sh" ]; then
         record_pass "PREINIT script ${persist_dir}/memryx-preinit.sh present and executable"
     elif [ -n "$persist_dir" ]; then
-        record_fail "PREINIT script missing or not executable in ${persist_dir}" "re-run install.sh"
+        record_fail "PREINIT script missing or not executable in ${persist_dir}" "reinstall with $(get_sh)"
     fi
 
     # 8. PREINIT registered with TrueNAS middleware (read-only midclt query)
@@ -147,7 +147,7 @@ do_check() {
                     "run with sudo on TrueNAS SCALE"
                 ;;
             "")
-                record_fail "No init script registered for memryx" "re-run install.sh"
+                record_fail "No init script registered for memryx" "reinstall with $(get_sh)"
                 ;;
             *)
                 IFS='|' read -r _ script_when script_enabled <<<"$lookup"
@@ -155,7 +155,7 @@ do_check() {
                     record_pass "PREINIT script registered with TrueNAS middleware (PREINIT, enabled)"
                 else
                     record_warn "Init script registered but not as enabled PREINIT" \
-                        "re-run install.sh to fix"
+                        "reinstall with $(get_sh) to fix"
                 fi
                 ;;
         esac
@@ -172,7 +172,7 @@ do_check() {
         record_pass "Kernel module path matches running kernel ${running_kver}"
     else
         record_fail "Missing memx_cascade_plus_pcie.ko for running kernel ${running_kver}" \
-            "re-run get.sh, which installs the approved build for this kernel; see docs/troubleshooting.md"
+            "reinstall with $(get_sh), which installs the approved build for this kernel; see docs/troubleshooting.md"
     fi
 
     # 10. PREINIT script result on last boot.
@@ -187,7 +187,7 @@ do_check() {
         preinit_log=$(journalctl -b -t memryx-preinit --no-pager -o cat 2>/dev/null || true)
         if [ -z "$preinit_log" ]; then
             record_warn "No memryx-preinit entries this boot" \
-                "PREINIT may not be registered yet; reboot after install, or re-run install.sh"
+                "PREINIT may not be registered yet; reboot after install, or reinstall with $(get_sh)"
         elif grep -q '^ERROR:' <<< "$preinit_log"; then
             preinit_last=$(printf '%s' "$preinit_log" | grep '^ERROR:' | head -1)
             record_fail "PREINIT logged an error this boot: ${preinit_last}" \
@@ -745,9 +745,15 @@ approved_release_tag() {
 # END approved-release
 
 # REPO can be overridden via --repo=OWNER/NAME or MEMRYX_REPO env var.
-REPO="${MEMRYX_REPO:-truenas-community-sysexts/memryx-mx3-support}"
+DEFAULT_REPO="truenas-community-sysexts/memryx-mx3-support"
+REPO="${MEMRYX_REPO:-$DEFAULT_REPO}"
 # Hints name the get.sh one-liner: a get.sh install leaves no local install.sh.
-GET_SH_URL="https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh"
+get_sh() {
+    local opts="$*"
+    [ "$REPO" = "$DEFAULT_REPO" ] || opts="--repo=${REPO}${opts:+ $opts}"
+    printf 'curl -fsSL https://raw.githubusercontent.com/%s/main/get.sh | sudo bash%s' \
+        "$REPO" "${opts:+ -s -- $opts}"
+}
 # MEMRYX_RAW (the sysext image we activate) lives on the data pool and is set
 # to "${PERSIST_DIR}/memryx.raw" once the persistent pool is resolved below.
 MEMRYX_RAW=""
@@ -785,7 +791,7 @@ for arg in "$@"; do
         --update-firmware) UPDATE_FW_MODE=1 ;;
         --force) FORCE=1 ;;
         --help)
-            echo "Usage: curl -fsSL ${GET_SH_URL} | sudo bash -s -- [OPTIONS]"
+            echo "Usage: $(get_sh '[OPTIONS]')"
             echo "   or: sudo ./install.sh [OPTIONS] [path-to-memryx.raw]   (from a checkout)"
             echo ""
             echo "Options:"
@@ -802,10 +808,10 @@ for arg in "$@"; do
             echo "  --help                        Show this help"
             echo ""
             echo "Examples:"
-            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --pool=fast"
-            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --check"
-            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --update-firmware"
-            echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --dry-run"
+            echo "  $(get_sh --pool=fast)"
+            echo "  $(get_sh --check)"
+            echo "  $(get_sh --update-firmware)"
+            echo "  $(get_sh --dry-run)"
             echo "  sudo ./install.sh /tmp/memryx-input.raw"
             exit 0
             ;;
@@ -1317,12 +1323,12 @@ if [ "$DRY_RUN" != "1" ]; then
         echo "volume /run/mxa_manager, and detector 'device: PCIe:0'. If a detector"
         echo "later reports 'accelerator has <garbage> chips', the card firmware is"
         echo "too old. Flash it (bare metal only) with:"
-        echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --update-firmware"
+        echo "  $(get_sh --update-firmware)"
     else
         echo ""
         echo "WARNING: the MX3 stack did not fully come up (see the ✗ lines above)."
         echo "  It will retry on boot. For a full probe, run:"
-        echo "  curl -fsSL ${GET_SH_URL} | sudo bash -s -- --check"
+        echo "  $(get_sh --check)"
     fi
 fi
 

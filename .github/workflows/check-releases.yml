@@ -49,13 +49,17 @@ jobs:
         run: |
           set -o pipefail
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
+          import json, sys
+          sys.path.insert(0, '.github/scripts')
+          from truenas_trains import train_key
           with open('.github/tracked-versions.json') as f:
               s = json.load(f)
-          print(f"truenas_version={s['truenas']['version']}")
-          print(f"train={s['truenas']['train']}")
+          # The scale-build tag check below only sees codename trains.
+          scale = [t for t in s['truenas_trains'] if t.get('codename')]
+          print(f"truenas_version={scale[0]['version']}")
+          print(f"train={scale[0]['codename']}")
           print(f"preview_version={s['truenas_preview']['version']}")
-          print(f"preview_train={s['truenas_preview']['train']}")
+          print(f"preview_train={train_key(s['truenas_preview']['version'])}")
           print(f"preview_runner={s['truenas_preview']['runner']}")
           print(f"preview_channel_url={s['truenas_preview']['channel_url']}")
           print(f"memryx_sdk={s['memryx']['sdk']}")
@@ -448,14 +452,14 @@ jobs:
           TRUENAS_EFFECTIVE: ${{ steps.truenas.outputs.changed == 'true' && steps.kernel.outputs.covered_pending != 'true' }}
         run: |
           if [ "$TRUENAS_EFFECTIVE" = "true" ]; then
-            TRAIN="${{ steps.truenas.outputs.train }}"
             VERSION="${{ steps.truenas.outputs.version }}"
           else
-            TRAIN="${{ steps.tracked.outputs.train }}"
             VERSION="${{ steps.tracked.outputs.truenas_version }}"
           fi
-          RUNNER=$(.github/scripts/resolve-runner.sh "$TRAIN" "$VERSION")
-          echo "runner=${RUNNER}" >> "$GITHUB_OUTPUT"
+          # The runner pinned for the version's train in tracked-versions.json
+          # (truenas_trains.py fails loud when no tracked train holds it).
+          RESOLVED=$(python3 .github/scripts/truenas_trains.py resolve "$VERSION")
+          sed -n 's/^runner=/runner=/p' <<< "$RESOLVED" >> "$GITHUB_OUTPUT"
 
       # -----------------------------------------------------------------------
       # Single commit covering whichever fields moved. The state file is
@@ -485,12 +489,16 @@ jobs:
           set -euo pipefail
 
           python3 - <<'PY'
-          import json, os
+          import json, os, sys
+          sys.path.insert(0, '.github/scripts')
+          from truenas_trains import entry_for_version
           with open('.github/tracked-versions.json') as f:
               s = json.load(f)
           if os.environ.get('TRUENAS_CHANGED') == 'true':
-              s['truenas']['version'] = os.environ['NEW_TRUENAS_VERSION']
-              s['truenas']['train']   = os.environ['NEW_TRAIN']
+              entry = entry_for_version(s, os.environ['NEW_TRUENAS_VERSION'])
+              if entry is None:
+                  sys.exit(f"::error title=tracked-versions::no tracked train holds {os.environ['NEW_TRUENAS_VERSION']}")
+              entry['version'] = os.environ['NEW_TRUENAS_VERSION']
           if os.environ.get('PREVIEW_CHANGED') == 'true':
               s['truenas_preview']['version'] = os.environ['NEW_PREVIEW_VERSION']
               s['truenas_preview']['channel_url'] = os.environ['NEW_PREVIEW_CHANNEL_URL']
@@ -541,11 +549,14 @@ jobs:
           # ISO URL is derived from channel_url + version so the dispatch can
           # hand build.yml a ready-to-use iso_url override.
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json
+          import json, sys
+          sys.path.insert(0, '.github/scripts')
+          from truenas_trains import train_key
           with open('.github/tracked-versions.json') as f:
               s = json.load(f)
-          print(f"truenas_version={s['truenas']['version']}")
-          print(f"train={s['truenas']['train']}")
+          scale = [t for t in s['truenas_trains'] if t.get('codename')]
+          print(f"truenas_version={scale[0]['version']}")
+          print(f"train={scale[0]['codename']}")
           print(f"memryx_sdk={s['memryx']['sdk']}")
           print(f"driver_ref={s['memryx']['driver_ref']}")
           print(f"driver_repo={s['memryx'].get('driver_repo', 'memryx/mx3_driver_pub')}")
@@ -553,7 +564,7 @@ jobs:
           pv = s['truenas_preview']
           ver = pv['version']
           print(f"preview_version={ver}")
-          print(f"preview_train={pv['train']}")
+          print(f"preview_train={train_key(ver)}")
           print(f"preview_runner={pv['runner']}")
           print(f"preview_iso_url={pv['channel_url']}{ver}/TrueNAS-{ver}.iso")
           PY

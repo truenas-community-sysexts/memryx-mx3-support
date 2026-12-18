@@ -76,9 +76,12 @@ items that need confirmation on the first real hardware run.
 └──────────────────────────────────────────────────────────────┘
 ```
 
-The runner image is resolved by [`.github/scripts/resolve-runner.sh`](../.github/scripts/resolve-runner.sh)
-from the TrueNAS Debian base (bookworm → ubuntu-22.04, trixie → ubuntu-24.04) so
+Each train in `.github/tracked-versions.json` pins its runner image to the
+TrueNAS Debian base (bookworm, 25.10: ubuntu-22.04; trixie, 27: ubuntu-24.04) so
 the compiled module and any runner-built binaries don't out-run the rootfs GLIBC.
+TrueNAS only changes Debian release between majors, so a train's runner never
+changes. Runners used to be resolved from the `GITMANIFEST` TrueNAS published
+next to each ISO; TrueNAS 27 publishes none, so the pin replaced that lookup.
 
 ## Sysext layout
 

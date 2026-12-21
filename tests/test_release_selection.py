@@ -1,8 +1,9 @@
 """Unit tests for the release-selection logic embedded in scripts/install.sh.
 
 The Python between the BEGIN/END release-selection sentinels is extracted
-verbatim and run as a subprocess with a canned GitHub releases JSON on
-stdin, exactly how install.sh runs it.
+verbatim and run as `python3 -` with the snippet on stdin and a canned
+GitHub releases JSON in the file named by RELEASES_FILE, exactly how
+install.sh runs it.
 
 The selection sits in the shared approved-release block, which get.sh,
 scripts/install.sh, scripts/uninstall.sh and scripts/restore.sh each carry
@@ -71,9 +72,12 @@ def run_selection_raw(text, version, kver, train=None, issues=None,
             path.write_text(issues if isinstance(issues, str)
                             else json.dumps(issues))
             env["ISSUES_FILE"] = str(path)
+        releases = Path(d, "releases.json")
+        releases.write_text(text, encoding="utf-8")
+        env["RELEASES_FILE"] = str(releases)
         return subprocess.run(
-            ["python3", "-c", selection_snippet()],
-            input=text, capture_output=True, text=True, env=env)
+            ["python3", "-"], input=selection_snippet(),
+            capture_output=True, text=True, env=env)
 
 
 def run_selection(releases, version, kver, train=None, issues=None,
@@ -852,20 +856,46 @@ approved_release_tag
                       p.stderr)
 
 
-class SnippetBashSafety(unittest.TestCase):
-    def test_snippet_survives_double_quote_expansion(self):
-        # The snippet lives inside a double-quoted bash string; bash rewrites
-        # $..., backticks, and backslash-before-special before Python ever
-        # runs. The extraction test runs the raw text, so any such character
-        # would make production execute different code than the tests.
-        snip = selection_snippet()
-        self.assertNotIn("$", snip)
-        self.assertNotIn('"', snip)
-        self.assertNotIn(chr(96), snip)  # backtick
-        for i, ch in enumerate(snip):
-            if ch == "\\":
-                self.assertNotIn(snip[i + 1], "$\"\\\n" + chr(96),
-                                 f"bash-active backslash escape at offset {i}")
+def inline_programs(text):
+    """The quoted text after every `-c` in a shell script (python3 -c,
+    python3 -I -c, bash -c, ...): each is one argument to the command."""
+    for m in re.finditer(r"(?<![\w-])-c\s*([\"'])", text):
+        i = j = m.end()
+        if m.group(1) == "'":
+            j = text.index("'", i)
+        else:
+            while text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+        yield text[i:j]
+
+
+class SudoArgumentLimit(unittest.TestCase):
+    """sudo's log_subcmds, on in TrueNAS 24.10 to 25.10, kills any command
+    with a single argument of 4096 bytes or more."""
+
+    SCRIPTS = [GET_SH, *sorted((ROOT / "scripts").glob("*.sh"))]
+
+    def test_selection_runs_from_a_quoted_heredoc(self):
+        # Quoted, so bash expands nothing and production runs the exact text
+        # the other tests run.
+        for path in (GET_SH, INSTALL_SH, UNINSTALL_SH, RESTORE_SH):
+            lines = path.read_text().splitlines()
+            begin = lines.index("# BEGIN release-selection (extracted verbatim "
+                                "by tests/test_release_selection.py;")
+            end = lines.index("# END release-selection")
+            self.assertTrue(lines[begin - 1].endswith("python3 - <<'PY'"),
+                            path.name)
+            self.assertEqual(lines[end + 1], "PY", path.name)
+            self.assertNotIn("PY", lines[begin:end + 1], path.name)
+
+    def test_no_inline_program_nears_the_limit(self):
+        found = 0
+        for path in self.SCRIPTS:
+            for body in inline_programs(path.read_text()):
+                found += 1
+                self.assertLessEqual(len(body.encode()), 2048,
+                                     f"{path.name}: {body[:60]!r}")
+        self.assertGreater(found, 0)
 
 
 if __name__ == "__main__":

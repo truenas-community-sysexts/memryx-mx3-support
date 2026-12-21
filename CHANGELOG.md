@@ -130,6 +130,13 @@ CI/CD approach.
 
 ### Fixed
 
+- **Installers run under sudo on TrueNAS 24.10 to 25.10.** The release picker in `get.sh`,
+  `install.sh`, `uninstall.sh` and `restore.sh` was passed to Python as one 12.3 KB `python3 -c`
+  argument. TrueNAS turns on sudo's `log_subcmds` on these versions, and the sudo it ships kills
+  any command with an argument of 4096 bytes or more (`sudo: argv[2] mismatch`), so
+  `curl ... | sudo bash` failed for anyone not logged in as root. The picker now runs as
+  `python3 -` from a quoted heredoc and reads the release pages from the file named by
+  `RELEASES_FILE`. A test holds every inline `-c` program in the scripts under 2048 bytes.
 - **`/dev/memx0` is created `crw-rw-rw-` again.** The upstream PCIe header defines the node mode
   as `0x0666` (hex, 0o3146), so the device came up `c--xr-SrwT`, and the sysext udev rule did not
   correct it (seen on TrueNAS 26.0.0-BETA.3 hardware). New build-time patch

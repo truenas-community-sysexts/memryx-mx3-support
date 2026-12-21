@@ -451,14 +451,16 @@ else:
 # fails when there is none (exit 3 when nothing is approved, 1 on an API or
 # parse error).
 select_approved_release() {
-    MODE="$1" VERSION="$2" KVER="$3" TRAIN="$4" ISSUES_FILE="${6:-}" REPO="$REPO" python3 -c "
+    # On stdin, not in -c: sudo's log_subcmds (on in TrueNAS 24.10 to 25.10)
+    # kills any command with an argument of 4096 bytes or more.
+    MODE="$1" VERSION="$2" KVER="$3" TRAIN="$4" ISSUES_FILE="${6:-}" REPO="$REPO" RELEASES_FILE="$5" python3 - <<'PY'
 # BEGIN release-selection (extracted verbatim by tests/test_release_selection.py;
-# single-quoted strings only, \x60 stands for backtick, no dollar signs: this
-# code lives inside a double-quoted bash string)
+# no line may be exactly PY, which would end the heredoc)
 import sys, json, os, re
-# stdin carries one JSON array per fetched API page, concatenated.
+# RELEASES_FILE holds one JSON array per fetched API page, concatenated.
 decoder = json.JSONDecoder()
-text = sys.stdin.read()
+with open(os.environ['RELEASES_FILE'], encoding='utf-8') as f:
+    text = f.read()
 data = []
 pos = 0
 while pos < len(text):
@@ -640,7 +642,7 @@ if not matches:
         path = os.environ.get('ISSUES_FILE', '')
         if path:
             try:
-                with open(path) as f:
+                with open(path, encoding='utf-8') as f:
                     issues = json.load(f)
             except Exception:
                 issues = None
@@ -688,7 +690,7 @@ if not matches:
 matches.sort(key=published, reverse=True)
 print(matches[0]['tag_name'], end='')
 # END release-selection
-" < "$5"
+PY
 }
 
 # The release to use on this box when none is pinned with --release: the

@@ -181,3 +181,31 @@ A successful run ends with a `Done` line. If there's no entry, re-run the
 
 The kernel module is unsigned. If Secure Boot is enabled, the module load is
 rejected. Disable Secure Boot in firmware, or sign the module yourself.
+
+## `sudo: argv[2] mismatch` and the installer is killed
+
+On TrueNAS 24.10 through 25.10, a run through `sudo` (including a root
+shell opened with `sudo su` or `sudo -i`) can end like this:
+
+```
+sudo: argv[2] mismatch, expected "...", got "..."
+```
+
+TrueNAS turns on sudo's `log_subcmds` on these versions, and the sudo it
+ships kills any command with a single argument of 4096 bytes or more. The
+installers in releases built before the fix passed their release picker to
+Python as one 12.3 KB argument.
+
+`get.sh` on `main` is fixed. It picks the release itself and hands that
+release's scripts what they would otherwise look up: `--release` and the
+downloaded image for an install, and `memryx-lib.sh` and `restore.sh` beside
+the scripts. The release's own picker never runs, so the README one-liner
+works with every release:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/truenas-community-sysexts/memryx-mx3-support/main/get.sh | sudo bash
+```
+
+An older release's `install.sh`, `uninstall.sh` or `restore.sh` run directly
+still fails under sudo unless you pin the release with `--release=<tag>`, or
+run it from a real root login (SSH or console as root).

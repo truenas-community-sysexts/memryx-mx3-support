@@ -130,6 +130,7 @@ CI/CD approach.
 
 ### Fixed
 
+- **Docker waits for the boot scripts, for at most 60 seconds** (truenas-community-sysexts/.github#26). TrueNAS starts Docker while PREINIT scripts still run. Merging a sysext at boot takes the files of all merged sysexts away for a moment, and a container that starts just then can fail ("no such file or directory") and stay down. The PREINIT script now makes `docker.service` wait until all PREINIT scripts are done. After 60 seconds Docker starts regardless, so a stuck script cannot keep apps down.
 - **Installers run under sudo on TrueNAS 24.10 to 25.10.** The release picker in `get.sh`,
   `install.sh`, `uninstall.sh` and `restore.sh` was passed to Python as one 12.3 KB `python3 -c`
   argument. TrueNAS turns on sudo's `log_subcmds` on these versions, and the sudo it ships kills

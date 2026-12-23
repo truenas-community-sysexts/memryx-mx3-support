@@ -68,6 +68,7 @@ Releases are tagged by kernel: `k<kernel>-memryx<sdk>-r<run>` (for example `k6.1
 | --- | --- | --- | --- | --- | --- |
 | Stable | 27 | `6.18.67-production+truenas` | 27.0.1 | MemryX SDK 2.1 | [`k6.18.67-memryx2.1-r23`](https://github.com/truenas-community-sysexts/memryx-mx3-support/releases/tag/k6.18.67-memryx2.1-r23) |
 | Stable | 27 | `6.18.65-production+truenas` | 27.0.0 | MemryX SDK 2.1 | [`k6.18.65-memryx2.1-r22`](https://github.com/truenas-community-sysexts/memryx-mx3-support/releases/tag/k6.18.65-memryx2.1-r22) _(awaiting hardware-test promotion)_ |
+| Stable | 25.10 | `6.12.122-production+truenas` | 25.10.10 | MemryX SDK 2.1 | [`k6.12.122-memryx2.1-r25`](https://github.com/truenas-community-sysexts/memryx-mx3-support/releases/tag/k6.12.122-memryx2.1-r25) _(awaiting hardware-test promotion)_ |
 | Stable | 25.10 | `6.12.120-production+truenas` | 25.10.9 | MemryX SDK 2.1 | [`k6.12.120-memryx2.1-r24`](https://github.com/truenas-community-sysexts/memryx-mx3-support/releases/tag/k6.12.120-memryx2.1-r24) _(awaiting hardware-test promotion)_ |
 | Stable | 25.10 | `6.12.113-production+truenas` | 25.10.8 | MemryX SDK 2.1 | [`k6.12.113-memryx2.1-r19`](https://github.com/truenas-community-sysexts/memryx-mx3-support/releases/tag/k6.12.113-memryx2.1-r19) _(awaiting hardware-test promotion)_ |
 | Stable | 25.10 | `6.12.105-production+truenas` | 25.10.7 | MemryX SDK 2.1 | [`v25.10.7-memryx2.1-r14`](https://github.com/truenas-community-sysexts/memryx-mx3-support/releases/tag/v25.10.7-memryx2.1-r14) _(awaiting hardware-test promotion)_ |
